@@ -188,6 +188,11 @@ export function getDefaultSettings(codeVersion: string): Record<string, string |
 		'window.titleBarStyle': 'custom',
 		'window.commandCenter': false,
 		'window.dialogStyle': 'custom',
+		// VS Code draws its own minimize/maximize/restore buttons in the title bar on Windows
+		// and Linux (ignored on macOS). With the default native controls they are not part of
+		// the page, so tests could not unmaximize the window: VSBrowser.setSize/restore and the
+		// WindowControls page object need these buttons.
+		'window.controlsStyle': 'custom',
 		'window.restoreFullscreen': true,
 		'window.newWindowDimensions': 'maximized',
 		'security.workspace.trust.enabled': false,

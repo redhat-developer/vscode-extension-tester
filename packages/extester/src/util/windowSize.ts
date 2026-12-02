@@ -54,9 +54,13 @@ return {
  * Resizes the window. ChromeDriver's window commands (`driver.manage().window()`) do not work
  * against VS Code: they rely on the CDP command `Browser.getWindowForTarget`, which Electron
  * does not implement. `window.resizeTo` in the renderer does work and resizes the native
- * window, also when it is maximized.
+ * window. A window the OS has maximized ignores it on Windows (and with some Linux window
+ * managers): unmaximize it first, with the restore button of the title bar.
  */
 export const RESIZE_SCRIPT = 'window.resizeTo(arguments[0], arguments[1]);';
+
+/** How many pixels a window may miss the work area by and still count as maximized (Xvfb keeps it 1px short). */
+export const WORK_AREA_TOLERANCE = 2;
 
 /** The screen's work area (the screen without the taskbar, Dock or menu bar) in CSS pixels. */
 export interface WorkArea {
@@ -80,7 +84,7 @@ export const DEFAULT_RESTORED_SIZE: WindowSize = { width: 1200, height: 800 };
  * VS Code's own `maximized` workbench class is not used: it is not updated when the window is resized from the page.
  */
 export function fillsWorkArea(size: WindowSize, area: WorkArea): boolean {
-	return size.width >= area.width && size.height >= area.height;
+	return size.width >= area.width - WORK_AREA_TOLERANCE && size.height >= area.height - WORK_AREA_TOLERANCE;
 }
 
 /**
@@ -108,9 +112,15 @@ export async function readWorkArea(driver: ScriptDriver): Promise<WorkArea> {
  *
  * @returns the size the window ended up with
  */
-export async function fillWorkArea(driver: ScriptDriver, area: WorkArea, timeout: number, pollInterval = 100): Promise<WindowSize> {
+export async function fillWorkArea(
+	driver: ScriptDriver,
+	area: WorkArea,
+	timeout: number,
+	pollInterval = 100,
+	inset: WindowSize = NO_INSET,
+): Promise<WindowSize> {
 	await driver.executeScript(MOVE_SCRIPT, area.left, area.top);
-	return resizeWindow(driver, area.width, area.height, timeout, pollInterval);
+	return resizeWindow(driver, area.width, area.height, timeout, { pollInterval, tolerance: WORK_AREA_TOLERANCE, inset });
 }
 
 /** Throws when the size is not a positive whole number of pixels. */
@@ -145,10 +155,127 @@ function workbenchFitsViewport(state: WindowState): boolean {
 	return state.workbench === undefined || (Math.abs(state.workbench[0] - state.inner[0]) <= 1 && Math.abs(state.workbench[1] - state.inner[1]) <= 1);
 }
 
+/** No frame around the window: the outer size is the window size (macOS, Linux). */
+export const NO_INSET: WindowSize = { width: 0, height: 0 };
+
+/** The most a window frame can plausibly add, to keep a bad measurement from skewing every size. */
+const MAX_INSET = 32;
+
+/** The window size of a window state: its outer size without the frame inset. */
+export function sizeOf(state: WindowState, inset: WindowSize = NO_INSET): WindowSize {
+	return { width: state.outer[0] - inset.width, height: state.outer[1] - inset.height };
+}
+
 /** Reads the current window size. */
-export async function readWindowSize(driver: ScriptDriver): Promise<WindowSize> {
-	const state = await driver.executeScript<WindowState>(WINDOW_STATE_SCRIPT);
-	return { width: state.outer[0], height: state.outer[1] };
+export async function readWindowSize(driver: ScriptDriver, inset: WindowSize = NO_INSET): Promise<WindowSize> {
+	return sizeOf(await driver.executeScript<WindowState>(WINDOW_STATE_SCRIPT), inset);
+}
+
+/** How far the window is resized to measure its frame inset. */
+const MEASURE_STEP = 100;
+
+/** Smallest size the window is shrunk to while measuring, safely above VS Code's 400x270 minimum. */
+const MEASURE_MIN: WindowSize = { width: 500, height: 370 };
+
+/**
+ * Measures how much larger `outerWidth`/`outerHeight` are than the size `resizeTo` sets. On
+ * Windows the outer size includes the invisible resize borders (8px left, right and bottom at
+ * 100% scaling), while `resizeTo` sets the visible size, so the two have to be told apart.
+ *
+ * A window the OS has maximized covers exactly the work area with its visible part, so its
+ * inset is the outer size minus the work area. Otherwise the window is resized to a slightly
+ * smaller size, which shows how much larger the outer size is than the size requested, and then
+ * resized back. Shrinking, not growing: a window that already fills the screen cannot grow.
+ *
+ * @param maximizedIn the work area when the OS has the window maximized
+ * @returns the inset, or undefined when it could not be measured: the OS ignored the probe
+ * resize, or the result is not a plausible frame
+ */
+export async function measureFrameInset(driver: ScriptDriver, timeout: number, maximizedIn?: WorkArea, pollInterval = 100): Promise<WindowSize | undefined> {
+	const outer = await readWindowSize(driver);
+	let inset: WindowSize;
+	if (maximizedIn) {
+		inset = { width: outer.width - maximizedIn.width, height: outer.height - maximizedIn.height };
+	} else {
+		const step = (value: number, min: number) => (value - MEASURE_STEP >= min ? value - MEASURE_STEP : value + MEASURE_STEP);
+		const probe = { width: step(outer.width, MEASURE_MIN.width), height: step(outer.height, MEASURE_MIN.height) };
+		const message = `The VS Code window did not settle within ${timeout} ms`;
+		await driver.executeScript(RESIZE_SCRIPT, probe.width, probe.height);
+		const measured = sizeOf(await waitForLayout(driver, timeout, message, pollInterval, outer));
+		if (measured.width === outer.width && measured.height === outer.height) {
+			// the OS ignored the probe (a maximized window): nothing measured, nothing to undo
+			return undefined;
+		}
+		inset = { width: measured.width - probe.width, height: measured.height - probe.height };
+		if (!plausibleInset(inset)) {
+			// the OS did not apply the probe size exactly: put the window back as it was
+			await driver.executeScript(RESIZE_SCRIPT, outer.width, outer.height);
+			await waitForLayout(driver, timeout, message, pollInterval, measured);
+			return undefined;
+		}
+		// back to the size the window had: its outer size without the inset
+		await driver.executeScript(RESIZE_SCRIPT, outer.width - inset.width, outer.height - inset.height);
+		await waitForLayout(driver, timeout, message, pollInterval, measured);
+	}
+	return plausibleInset(inset) ? inset : undefined;
+}
+
+function plausibleInset(inset: WindowSize): boolean {
+	return inset.width >= 0 && inset.height >= 0 && inset.width <= MAX_INSET && inset.height <= MAX_INSET;
+}
+
+/**
+ * Waits until the window and the workbench layout have settled: the window and the workbench
+ * report the same size in two reads in a row, and the workbench fills the viewport.
+ *
+ * The OS applies a resize asynchronously, so right after a resize request the old size can
+ * still look settled. With `changedFrom`, an unchanged outer size only counts as settled once
+ * the grace period (half the timeout by default) has passed: by then the window either changed
+ * or the OS kept it at its size. A busy machine that applies the resize late is still waited for.
+ *
+ * @param changedFrom the outer size before the resize, when a change is expected
+ * @param grace how long an unchanged size does not count as settled, in milliseconds
+ * @returns the settled state
+ */
+export async function waitForLayout(
+	driver: ScriptDriver,
+	timeout: number,
+	message: string,
+	pollInterval = 100,
+	changedFrom?: WindowSize,
+	grace = timeout / 2,
+): Promise<WindowState> {
+	const startedMs = Date.now();
+	let previous: WindowState | undefined;
+	// the wait resolves with the state the condition last returned
+	return (await driver.wait<WindowState | false>(
+		async () => {
+			const state = await driver.executeScript<WindowState>(WINDOW_STATE_SCRIPT);
+			const stable = previous !== undefined && sameState(previous, state);
+			previous = state;
+			const unchanged = state.outer[0] === changedFrom?.width && state.outer[1] === changedFrom?.height;
+			if (unchanged && Date.now() - startedMs < grace) {
+				return false;
+			}
+			// a new size also needs a second read: the workbench lays out after the resize event
+			return stable && workbenchFitsViewport(state) ? state : false;
+		},
+		timeout,
+		message,
+		pollInterval,
+	)) as WindowState;
+}
+
+/** Optional settings of {@link resizeWindow}. */
+export interface ResizeOptions {
+	/** how often to read the window state while waiting, in milliseconds (default: 100) */
+	pollInterval?: number;
+	/** how many pixels the window may miss the requested size by without a warning (default: 0) */
+	tolerance?: number;
+	/** the frame the outer size includes, see {@link measureFrameInset} (default: none) */
+	inset?: WindowSize;
+	/** how long to wait for the OS to apply the resize before taking an unchanged size as final (default: half the timeout) */
+	grace?: number;
 }
 
 /**
@@ -159,30 +286,32 @@ export async function readWindowSize(driver: ScriptDriver): Promise<WindowSize> 
  *
  * @returns the size the window ended up with
  */
-export async function resizeWindow(driver: ScriptDriver, width: number, height: number, timeout: number, pollInterval = 100): Promise<WindowSize> {
+export async function resizeWindow(driver: ScriptDriver, width: number, height: number, timeout: number, options: ResizeOptions = {}): Promise<WindowSize> {
+	const { pollInterval = 100, tolerance = 0, inset = NO_INSET, grace } = options;
 	validateWindowSize(width, height);
+	const outerBefore = await readWindowSize(driver);
+	const before = { width: outerBefore.width - inset.width, height: outerBefore.height - inset.height };
 	await driver.executeScript(RESIZE_SCRIPT, width, height);
-
-	let previous: WindowState | undefined;
-	// the wait resolves with the state the condition last returned
-	const settled = (await driver.wait<WindowState | false>(
-		async () => {
-			const state = await driver.executeScript<WindowState>(WINDOW_STATE_SCRIPT);
-			const stable = previous !== undefined && sameState(previous, state);
-			previous = state;
-			// the requested size also needs a second read: the workbench lays out after the resize event
-			return stable && workbenchFitsViewport(state) ? state : false;
-		},
+	// a window already at the requested size does not change
+	const expectChange = before.width !== width || before.height !== height;
+	const settled = await waitForLayout(
+		driver,
 		timeout,
 		`The VS Code window did not settle at ${width}x${height} within ${timeout} ms`,
 		pollInterval,
-	)) as WindowState;
-	const actual = { width: settled.outer[0], height: settled.outer[1] };
-	if (actual.width !== width || actual.height !== height) {
+		expectChange ? outerBefore : undefined,
+		grace,
+	);
+	const actual = sizeOf(settled, inset);
+	if (Math.abs(actual.width - width) > tolerance || Math.abs(actual.height - height) > tolerance) {
+		const unchanged = actual.width === before.width && actual.height === before.height;
 		console.log(
 			'\x1b[33m%s\x1b[0m',
 			`WARNING: The VS Code window is ${actual.width}x${actual.height} instead of the requested ${width}x${height}. ` +
-				'The window cannot be larger than the screen or smaller than VS Code allows (400x270).',
+				(unchanged
+					? 'The window did not change its size: on Windows, and with some Linux window managers, a maximized window cannot be resized ' +
+						'unless VS Code draws its own window controls: keep ExTester\'s default "window.controlsStyle": "custom" in the VS Code settings.'
+					: 'The window cannot be larger than the screen or smaller than VS Code allows (400x270).'),
 		);
 	}
 	return actual;

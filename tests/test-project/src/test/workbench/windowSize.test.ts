@@ -18,16 +18,31 @@
 import { expect } from 'chai';
 import { ActivityBar, VSBrowser, WindowSize } from 'vscode-extension-tester';
 
+/**
+ * Puts the window back as the suite found it: maximized again when it was (as VS Code starts),
+ * so the following tests run in the same window as the rest of CI.
+ */
+async function putBack(original: WindowSize, wasMaximized: boolean): Promise<void> {
+	if (wasMaximized) {
+		await VSBrowser.instance.maximize();
+	} else {
+		await VSBrowser.instance.setSize(original.width, original.height);
+	}
+}
+
 describe('VSBrowser.setSize', function () {
 	this.timeout(60000);
 	let original: WindowSize;
 
+	let wasMaximized: boolean;
+
 	before(async function () {
 		original = await VSBrowser.instance.getSize();
+		wasMaximized = await VSBrowser.instance.isMaximized();
 	});
 
 	after(async function () {
-		await VSBrowser.instance.setSize(original.width, original.height);
+		await putBack(original, wasMaximized);
 	});
 
 	// small enough for every CI screen (GitHub's Windows runners have a 1024x768 screen)
@@ -73,17 +88,26 @@ describe('VSBrowser.maximize and restore', function () {
 		return VSBrowser.instance.driver.executeScript('return { width: screen.availWidth, height: screen.availHeight };');
 	}
 
+	// Xvfb keeps a window that fills its screen 1px short
+	function expectToFill(size: WindowSize, area: { width: number; height: number }): void {
+		expect(size.width).to.be.closeTo(area.width, 2);
+		expect(size.height).to.be.closeTo(area.height, 2);
+	}
+
+	let wasMaximized: boolean;
+
 	before(async function () {
 		original = await VSBrowser.instance.getSize();
+		wasMaximized = await VSBrowser.instance.isMaximized();
 	});
 
 	after(async function () {
-		await VSBrowser.instance.setSize(original.width, original.height);
+		await putBack(original, wasMaximized);
 	});
 
 	it('restores a maximized window to a smaller size', async function () {
 		const area = await workArea();
-		expect(await VSBrowser.instance.maximize()).to.deep.equal(area);
+		expectToFill(await VSBrowser.instance.maximize(), area);
 		expect(await VSBrowser.instance.isMaximized()).to.be.true;
 
 		const restored = await VSBrowser.instance.restore();
@@ -97,7 +121,7 @@ describe('VSBrowser.maximize and restore', function () {
 		await VSBrowser.instance.setSize(800, 600);
 		expect(await VSBrowser.instance.isMaximized()).to.be.false;
 
-		expect(await VSBrowser.instance.maximize()).to.deep.equal(await workArea());
+		expectToFill(await VSBrowser.instance.maximize(), await workArea());
 		expect(await VSBrowser.instance.isMaximized()).to.be.true;
 		// page objects keep working at the new size
 		expect(await new ActivityBar().getViewControl('Explorer')).not.to.be.undefined;
@@ -111,6 +135,6 @@ describe('VSBrowser.maximize and restore', function () {
 		expect(await VSBrowser.instance.restore()).to.deep.equal({ width: 800, height: 600 });
 		const area = await workArea();
 		await VSBrowser.instance.maximize();
-		expect(await VSBrowser.instance.maximize()).to.deep.equal(area);
+		expectToFill(await VSBrowser.instance.maximize(), area);
 	});
 });
