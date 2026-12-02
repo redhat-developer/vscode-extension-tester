@@ -42,10 +42,23 @@ for (const [width, height] of [
 }
 ```
 
+## Maximize and restore
+
+`VSBrowser.instance.maximize()` makes the window fill the screen's work area (the screen without the taskbar, Dock or menu bar), and `restore()` gives it back the size it had before. When VS Code started maximized, `restore()` uses VS Code's default window size, 1200x800, or 80% of the work area when that is smaller. `isMaximized()` tells whether the window fills the work area.
+
+```typescript
+await VSBrowser.instance.restore();
+expect(await VSBrowser.instance.isMaximized()).to.be.false;
+// ... test the view in the restored window
+await VSBrowser.instance.maximize();
+```
+
+VS Code offers no way to use the OS maximize from a test, so `maximize()` moves and resizes the window to the work area: it looks like a maximized window, but the OS does not mark it as maximized. Both methods resolve once the workbench has been laid out at the new size and return the size the window ended up with.
+
 ## Things to know
 
 - **Limits.** The window cannot get smaller than VS Code's minimum of 400x270, and the OS may keep it from getting larger than the screen. `setSize` then returns the size the window stopped at and prints a warning. Pick sizes that fit the screen of every machine the tests run on: GitHub's Windows runners have a 1024x768 screen, and on Linux CI the screen is the Xvfb one, 1280x1024 with `xvfb-run` unless you set it, for example `xvfb-run --server-args='-screen 0 1920x1080x24'`.
 - **Zoom.** VS Code's zoom (`window.zoomLevel`) does not change the window size, only how much fits in it: zoomed out, `innerWidth` and the other sizes the page reports in CSS pixels are larger than the window.
-- **Maximized window.** VS Code starts maximized (ExTester sets `window.newWindowDimensions` to `maximized`). `setSize` resizes a maximized window too. The window keeps its size when a folder opens or the window reloads, and with the experimental [hidden window](/vscode-extension-tester/guides/hidden-window/) ExTester applies it again after VS Code restarts. To go back, call `setSize` with the size `getSize()` returned before.
+- **Maximized window.** VS Code starts maximized (ExTester sets `window.newWindowDimensions` to `maximized`). `setSize` resizes a maximized window too. The window keeps its size when a folder opens or the window reloads, and with the experimental [hidden window](/vscode-extension-tester/guides/hidden-window/) ExTester applies it again after VS Code restarts. To go back, call `maximize()`, or `setSize` with the size `getSize()` returned before.
 - **Webviews.** Like `reloadWindow`, `setSize` and `getSize` switch WebDriver back to the top document, so call them outside a `WebView` frame, or switch into the frame again afterwards.
 - **Selenium's window API.** `driver.manage().window().setRect()`, `getRect()` and `maximize()` fail against VS Code with `unknown command: 'Browser.getWindowForTarget' wasn't found`: ChromeDriver needs that DevTools command and VS Code's Electron does not provide it. Use `setSize` and `getSize` instead.

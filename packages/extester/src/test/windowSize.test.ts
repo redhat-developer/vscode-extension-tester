@@ -16,20 +16,45 @@
  */
 
 import assert from 'assert';
-import { RESIZE_SCRIPT, ScriptDriver, WINDOW_STATE_SCRIPT, WindowState, readWindowSize, resizeWindow, validateWindowSize } from '../util/windowSize';
+import {
+	MOVE_SCRIPT,
+	RESIZE_SCRIPT,
+	ScriptDriver,
+	WINDOW_STATE_SCRIPT,
+	WORK_AREA_SCRIPT,
+	WindowState,
+	WorkArea,
+	defaultRestoredSize,
+	fillWorkArea,
+	fillsWorkArea,
+	readWindowSize,
+	readWorkArea,
+	resizeWindow,
+	validateWindowSize,
+} from '../util/windowSize';
 
 /**
  * A driver whose window reports the given states one after another (the last one repeats),
  * and that records the resize calls.
  */
-function fakeDriver(states: WindowState[]): ScriptDriver & { resizes: unknown[][]; reads: number } {
+const WORK_AREA: WorkArea = { left: 47, top: 33, width: 1465, height: 949 };
+
+function fakeDriver(states: WindowState[]): ScriptDriver & { resizes: unknown[][]; moves: unknown[][]; reads: number } {
 	const driver = {
 		resizes: [] as unknown[][],
+		moves: [] as unknown[][],
 		reads: 0,
 		async executeScript<T>(script: string, ...args: unknown[]): Promise<T> {
 			if (script === RESIZE_SCRIPT) {
 				driver.resizes.push(args);
 				return undefined as T;
+			}
+			if (script === MOVE_SCRIPT) {
+				driver.moves.push(args);
+				return undefined as T;
+			}
+			if (script === WORK_AREA_SCRIPT) {
+				return WORK_AREA as T;
 			}
 			assert.strictEqual(script, WINDOW_STATE_SCRIPT);
 			const state = states[Math.min(driver.reads, states.length - 1)];
@@ -134,6 +159,37 @@ describe('windowSize', function () {
 			const driver = fakeDriver([state([800, 600])]);
 			await assert.rejects(resizeWindow(driver, 0, 600, 100, 0), RangeError);
 			assert.deepStrictEqual(driver.resizes, []);
+		});
+	});
+
+	describe('work area', function () {
+		it('reads the work area', async function () {
+			assert.deepStrictEqual(await readWorkArea(fakeDriver([state([800, 600])])), WORK_AREA);
+		});
+
+		it('counts a window that fills the work area as maximized', function () {
+			assert.strictEqual(fillsWorkArea({ width: 1465, height: 949 }, WORK_AREA), true);
+			assert.strictEqual(fillsWorkArea({ width: 1512, height: 982 }, WORK_AREA), true);
+		});
+
+		it('does not count a smaller window as maximized', function () {
+			assert.strictEqual(fillsWorkArea({ width: 1464, height: 949 }, WORK_AREA), false);
+			assert.strictEqual(fillsWorkArea({ width: 1465, height: 900 }, WORK_AREA), false);
+		});
+
+		it("restores to VS Code's default window size when it fits", function () {
+			assert.deepStrictEqual(defaultRestoredSize({ left: 0, top: 0, width: 1920, height: 1040 }), { width: 1200, height: 800 });
+		});
+
+		it('restores to 80% of a small work area', function () {
+			assert.deepStrictEqual(defaultRestoredSize({ left: 0, top: 0, width: 1024, height: 728 }), { width: 819, height: 582 });
+		});
+
+		it('moves the window to the work area and resizes it to fill it', async function () {
+			const driver = fakeDriver([state([1465, 949])]);
+			assert.deepStrictEqual(await fillWorkArea(driver, WORK_AREA, 100, 0), { width: 1465, height: 949 });
+			assert.deepStrictEqual(driver.moves, [[47, 33]]);
+			assert.deepStrictEqual(driver.resizes, [[1465, 949]]);
 		});
 	});
 });
