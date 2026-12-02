@@ -74,8 +74,8 @@ export class TitleBar extends Menu {
 	}
 
 	/**
-	 * Get a reference to the WindowControls
-	 * @deprecated Window Control is no more available in a DOM of Visual Studio Code
+	 * Get a reference to the WindowControls. They are part of the page only on Windows and Linux
+	 * with `"window.controlsStyle": "custom"` (an ExTester default).
 	 */
 	getWindowControls(): WindowControls {
 		return new WindowControls(this);

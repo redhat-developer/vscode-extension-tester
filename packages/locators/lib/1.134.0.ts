@@ -23,5 +23,11 @@ export const diff: LocatorDiff = {
 		EditorView: {
 			closeTab: By.className('codicon-close-small'),
 		},
+		// Drawn only with "window.controlsStyle": "custom" (an ExTester default) on Windows and Linux.
+		// One button toggles between maximize and restore; its icon tells which one it is.
+		WindowControls: {
+			maximize: By.css('.window-max-restore.codicon-chrome-maximize'),
+			restore: By.css('.window-max-restore.codicon-chrome-restore'),
+		},
 	},
 };

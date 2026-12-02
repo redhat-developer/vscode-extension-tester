@@ -53,12 +53,10 @@ import { ActivityBar, TitleBar, ContextMenu, TitleBarItem, EditorView, VSBrowser
 		expect(title).to.includes('Visual Studio Code');
 	});
 
-	/**
-	 * @deprecated Window Control is no more available in a DOM of Visual Studio Code
-	 */
-	it.skip('getWindowControls works', async function () {
+	it('getWindowControls finds the window controls', async function () {
+		// drawn by VS Code with "window.controlsStyle": "custom", an ExTester default (this suite skips macOS)
 		const controls = bar.getWindowControls();
-		expect(controls).not.undefined;
+		expect(await controls.isDisplayed()).to.be.true;
 	});
 
 	it('getItem returns an item with the given name', async function () {

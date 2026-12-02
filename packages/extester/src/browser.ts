@@ -18,7 +18,8 @@
 import * as path from 'node:path';
 import { pathToFileURL } from 'node:url';
 import * as fs from 'fs-extra';
-import { WebDriver, Builder, initPageObjects, logging, By, Browser, EditorTab, EditorView, Workbench } from '@redhat-developer/page-objects';
+import { WebDriver, Builder, initPageObjects, logging, By, Browser, EditorTab, EditorView, TitleBar, Workbench } from '@redhat-developer/page-objects';
+import { error } from 'selenium-webdriver';
 import { Options, ServiceBuilder } from 'selenium-webdriver/chrome';
 import { getLocatorsPath } from '@redhat-developer/locators';
 import {
@@ -52,16 +53,26 @@ import {
 } from './util/hiddenWindow';
 import {
 	WindowSize,
+	WindowState,
+	WorkArea,
 	defaultRestoredSize,
 	fillWorkArea,
 	fillsWorkArea,
+	measureFrameInset,
+	NO_INSET,
 	readWindowSize,
 	readWorkArea,
 	resizeWindow,
+	sizeOf,
 	validateWindowSize,
+	waitForLayout,
+	WORK_AREA_TOLERANCE,
 } from './util/windowSize';
 
 export type { WindowSize } from './util/windowSize';
+
+/** How long the OS gets to maximize the window before maximize() resizes it instead. */
+const MAXIMIZE_WAIT_MS = 3_000;
 
 export class VSBrowser {
 	static readonly baseVersion = '1.37.0';
@@ -89,6 +100,10 @@ export class VSBrowser {
 	private requestedSize: WindowSize | undefined;
 	/** the window size before maximize(), for restore() */
 	private sizeBeforeMaximize: WindowSize | undefined;
+	/** the invisible frame around a window that is not maximized on Windows, see frameInset() */
+	private inset: WindowSize | undefined;
+	/** the outer size at which measuring the frame failed, so it is not tried again at that size */
+	private insetFailedAt: WindowSize | undefined;
 
 	private formatTimestamp(date: Date): string {
 		const pad = (num: number) => num.toString().padStart(2, '0');
@@ -575,12 +590,15 @@ export class VSBrowser {
 	 * Resize the VS Code window, for example to run a test at several window sizes.
 	 * Resolves once the workbench has been laid out at the new size.
 	 *
-	 * The size is the outer size of the window in CSS pixels; VS Code's zoom level does not change it.
+	 * The size is the size of the window in CSS pixels, without the invisible resize borders
+	 * Windows adds around it; VS Code's zoom level does not change it.
 	 *
 	 * The window cannot get larger than the screen (on Linux CI, the Xvfb screen) or smaller
 	 * than VS Code's minimum of 400x270; it then stops at the nearest size it can take, and
-	 * the returned size tells which one. VS Code starts maximized, a maximized window is
-	 * resized as well. The window stays at the new size, also when a folder is opened or
+	 * the returned size tells which one. VS Code starts maximized. Windows, and some Linux
+	 * window managers, keep a maximized window at its size, so on Windows and Linux this method
+	 * first unmaximizes the window with the restore button VS Code draws in the title bar with
+	 * `"window.controlsStyle": "custom"`, an ExTester default. The window stays at the new size, also when a folder is opened or
 	 * the window reloads, until `setSize` is called again.
 	 *
 	 * Selenium's `driver.manage().window().setRect()` does not work against VS Code (Electron
@@ -605,7 +623,109 @@ export class VSBrowser {
 		await this._driver.switchTo().defaultContent();
 		this.requestedSize = { width, height };
 		this.sizeBeforeMaximize = undefined;
-		return resizeWindow(this._driver, width, height, timeout);
+		return this.applySize(width, height, timeout);
+	}
+
+	/** Resize the window, unmaximizing it first: Windows keeps a maximized window at its size. */
+	private async applySize(width: number, height: number, timeout: number): Promise<WindowSize> {
+		await this.unmaximizeWithButton(timeout);
+		const inset = await this.frameInset(timeout);
+		return resizeWindow(this._driver, width, height, timeout, { inset });
+	}
+
+	/**
+	 * How much the outer size the page reports exceeds the window size: on Windows the outer size
+	 * of a normal window includes the invisible resize borders, which `resizeTo` leaves out. A
+	 * window the OS has maximized has no such borders: its outer size is the work area.
+	 *
+	 * The borders are measured once per session, the first time a method that changes the size
+	 * finds the window not maximized; measuring resizes the window briefly. Without `timeout`
+	 * nothing is measured, so that reading the size never changes the window: until the first
+	 * measurement, a window that is not maximized reports its outer size with the borders.
+	 *
+	 * @param timeout how long measuring may take; leave out to not measure
+	 */
+	private async frameInset(timeout?: number): Promise<WindowSize> {
+		if (process.platform !== 'win32' || (await new TitleBar().getWindowControls().isMaximized())) {
+			return NO_INSET;
+		}
+		if (this.inset || timeout === undefined) {
+			return this.inset ?? NO_INSET;
+		}
+		const outer = await readWindowSize(this._driver);
+		if (this.insetFailedAt?.width === outer.width && this.insetFailedAt.height === outer.height) {
+			return NO_INSET;
+		}
+		const inset = await measureFrameInset(this._driver, timeout);
+		if (!inset) {
+			this.insetFailedAt = outer;
+			console.log(
+				'\x1b[33m%s\x1b[0m',
+				`WARNING: Could not measure the frame around the ${outer.width}x${outer.height} VS Code window: sizes include its invisible borders.`,
+			);
+			return NO_INSET;
+		}
+		console.log(`ExTester: measured a ${inset.width}x${inset.height} frame around the ${outer.width}x${outer.height} VS Code window`);
+		this.inset = inset;
+		return inset;
+	}
+
+	/**
+	 * Unmaximize a window the OS has maximized with the restore button VS Code draws in the
+	 * title bar on Windows and Linux ("window.controlsStyle": "custom", an ExTester default).
+	 * VS Code offers no other way to unmaximize from the page.
+	 *
+	 * @returns the settled window state after unmaximizing, or undefined when there was no restore
+	 * button or the OS did not unmaximize the window (Xvfb without a window manager)
+	 */
+	private async unmaximizeWithButton(timeout: number): Promise<WindowState | undefined> {
+		const controls = new TitleBar().getWindowControls();
+		const before = await readWindowSize(this._driver);
+		if (!(await controls.restore())) {
+			return undefined;
+		}
+		// the button turns back into the maximize button once the OS has unmaximized the window
+		if (!(await this.waitOrTimeOut(async () => !(await controls.isMaximized()), timeout))) {
+			return undefined;
+		}
+		return waitForLayout(this._driver, timeout, `The VS Code window did not settle after restoring within ${timeout} ms`, undefined, before);
+	}
+
+	/**
+	 * Maximize the window with the maximize button VS Code draws in the title bar on Windows and
+	 * Linux. Without a window manager (Xvfb), or with a hidden window, the OS does not maximize it.
+	 *
+	 * The OS maximizes a window at once, and VS Code then shows the restore button. When that does
+	 * not happen within a few seconds the OS will not maximize the window, so this does not wait
+	 * for the whole timeout before the caller falls back to resizing the window.
+	 *
+	 * @returns the settled window state after maximizing, or undefined when the window was not maximized
+	 */
+	private async maximizeWithButton(area: WorkArea, timeout: number): Promise<WindowState | undefined> {
+		const controls = new TitleBar().getWindowControls();
+		// VS Code ignores maximize requests for a hidden window, which must never be shown
+		if (this.hiddenWindow || !(await controls.maximize())) {
+			return undefined;
+		}
+		// a maximized window has no frame (frameInset), so its outer size is compared with the work area
+		const maximized = async () => (await controls.isMaximized()) && fillsWorkArea(await readWindowSize(this._driver), area);
+		if (!(await this.waitOrTimeOut(maximized, Math.min(timeout, MAXIMIZE_WAIT_MS)))) {
+			return undefined;
+		}
+		return waitForLayout(this._driver, timeout, `The VS Code window did not settle after maximizing within ${timeout} ms`);
+	}
+
+	/** Waits for the condition; resolves to false on a timeout and rethrows any other error. */
+	private async waitOrTimeOut(condition: () => Promise<boolean>, timeout: number): Promise<boolean> {
+		try {
+			await this._driver.wait(condition, timeout);
+			return true;
+		} catch (err) {
+			if (err instanceof error.TimeoutError) {
+				return false;
+			}
+			throw err;
+		}
 	}
 
 	/**
@@ -614,10 +734,11 @@ export class VSBrowser {
 	 * workbench has been laid out at the new size. Does nothing when the window already fills
 	 * the work area, as it does when VS Code starts.
 	 *
-	 * VS Code offers no way to call the OS maximize from the page, so the window is moved and
-	 * resized to the work area instead. The window then has the size and position of a
-	 * maximized window, but the OS does not mark it as maximized (no restore button state,
-	 * no maximize animation).
+	 * On Windows and Linux this presses the maximize button of the title bar, which VS Code draws
+	 * with `"window.controlsStyle": "custom"` (an ExTester default). On macOS, and when the OS
+	 * does not maximize the window (Xvfb without a window manager, a hidden window), the window
+	 * is moved and resized to the work area instead: it then has the size and position of a
+	 * maximized window, but the OS does not mark it as maximized.
 	 *
 	 * Like {@link setSize}, this switches WebDriver back to the top document.
 	 *
@@ -627,21 +748,30 @@ export class VSBrowser {
 	async maximize(timeout: number = 10_000): Promise<WindowSize> {
 		await this._driver.switchTo().defaultContent();
 		const area = await readWorkArea(this._driver);
-		const current = await readWindowSize(this._driver);
+		const inset = await this.frameInset(timeout);
+		const current = await readWindowSize(this._driver, inset);
 		if (fillsWorkArea(current, area)) {
 			return current;
 		}
-		this.sizeBeforeMaximize = current;
+		const settled = await this.maximizeWithButton(area, timeout);
+		// macOS has no maximize button in the page: fill the work area instead
+		const size = settled ? sizeOf(settled, await this.frameInset()) : await fillWorkArea(this._driver, area, timeout, undefined, inset);
+		// a window that spans the work area in one direction would fill the screen again when
+		// restored to its size: restore() then uses the restore button or the default size instead
+		const spans = current.width >= area.width - WORK_AREA_TOLERANCE || current.height >= area.height - WORK_AREA_TOLERANCE;
+		this.sizeBeforeMaximize = spans ? undefined : current;
 		// a restarted hidden window opens maximized anyway
 		this.requestedSize = undefined;
-		return fillWorkArea(this._driver, area, timeout);
+		return size;
 	}
 
 	/**
-	 * Restore a maximized VS Code window, as the title bar's restore button does: give it back
-	 * the size it had before {@link maximize}. When VS Code started maximized and there is no
-	 * such size, the window gets VS Code's default size for a new window, 1200x800, or 80% of
-	 * the work area when that is smaller. Does nothing when the window is not maximized.
+	 * Restore a maximized VS Code window: give it back the size it had before {@link maximize}.
+	 * When VS Code started maximized, there is no such size: on Windows and Linux the title bar's
+	 * restore button gives the window the size the OS restores it to; otherwise (macOS, or when
+	 * that still fills the screen) the window gets VS Code's default size for a new window,
+	 * 1200x800, or 80% of the work area when that is smaller. Does nothing when the window is
+	 * not maximized.
 	 *
 	 * Like {@link setSize}, this switches WebDriver back to the top document.
 	 *
@@ -651,9 +781,18 @@ export class VSBrowser {
 	async restore(timeout: number = 10_000): Promise<WindowSize> {
 		await this._driver.switchTo().defaultContent();
 		const area = await readWorkArea(this._driver);
-		const current = await readWindowSize(this._driver);
+		const inset = await this.frameInset(timeout);
+		const current = await readWindowSize(this._driver, inset);
 		if (!fillsWorkArea(current, area)) {
 			return current;
+		}
+		// the OS knows the size to restore a window that started maximized
+		const settled = this.sizeBeforeMaximize ? undefined : await this.unmaximizeWithButton(timeout);
+		if (settled) {
+			const restored = sizeOf(settled, await this.frameInset(timeout));
+			if (!fillsWorkArea(restored, area)) {
+				return restored;
+			}
 		}
 		const size = this.sizeBeforeMaximize ?? defaultRestoredSize(area);
 		this.sizeBeforeMaximize = undefined;
@@ -662,13 +801,16 @@ export class VSBrowser {
 
 	/**
 	 * Whether the VS Code window is maximized: whether it fills the screen's work area. This is
-	 * also true after {@link setSize} with the size of the work area.
+	 * also true after {@link setSize} with the size of the work area, and after {@link maximize}
+	 * resized the window instead of the OS maximizing it (macOS, Xvfb without a window manager, a
+	 * hidden window). `WindowControls.isMaximized()` differs: it tells whether the OS has the
+	 * window maximized, which VS Code shows with the restore button.
 	 *
 	 * Like {@link setSize}, this switches WebDriver back to the top document.
 	 */
 	async isMaximized(): Promise<boolean> {
 		await this._driver.switchTo().defaultContent();
-		return fillsWorkArea(await readWindowSize(this._driver), await readWorkArea(this._driver));
+		return fillsWorkArea(await readWindowSize(this._driver, await this.frameInset()), await readWorkArea(this._driver));
 	}
 
 	/**
@@ -678,7 +820,7 @@ export class VSBrowser {
 	 */
 	async getSize(): Promise<WindowSize> {
 		await this._driver.switchTo().defaultContent();
-		return readWindowSize(this._driver);
+		return readWindowSize(this._driver, await this.frameInset());
 	}
 
 	/**
@@ -844,7 +986,12 @@ export class VSBrowser {
 		if (this.requestedSize) {
 			// the new VS Code process opens its window maximized again
 			await this.waitForWorkbench();
-			await resizeWindow(this._driver, this.requestedSize.width, this.requestedSize.height, 10_000);
+			try {
+				await this.applySize(this.requestedSize.width, this.requestedSize.height, 10_000);
+			} catch (err) {
+				// the new window is usable at any size: do not fail the restart over it
+				console.log('\x1b[33m%s\x1b[0m', `WARNING: Could not resize the restarted VS Code window: ${err}`);
+			}
 		}
 		console.log(`Hidden window: VS Code restarted in ${Date.now() - startedMs} ms`);
 	}
