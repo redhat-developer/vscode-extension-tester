@@ -58,6 +58,61 @@ return {
  */
 export const RESIZE_SCRIPT = 'window.resizeTo(arguments[0], arguments[1]);';
 
+/** The screen's work area (the screen without the taskbar, Dock or menu bar) in CSS pixels. */
+export interface WorkArea {
+	left: number;
+	top: number;
+	width: number;
+	height: number;
+}
+
+/** Reads the work area of the screen the window is on. Not affected by VS Code's zoom level. */
+export const WORK_AREA_SCRIPT = 'return { left: screen.availLeft, top: screen.availTop, width: screen.availWidth, height: screen.availHeight };';
+
+/** Moves the window; like `resizeTo`, `moveTo` works in VS Code where WebDriver's window commands do not. */
+export const MOVE_SCRIPT = 'window.moveTo(arguments[0], arguments[1]);';
+
+/** VS Code's size for a new empty window, used to restore a window that started maximized. */
+export const DEFAULT_RESTORED_SIZE: WindowSize = { width: 1200, height: 800 };
+
+/**
+ * Whether a window of the given size fills the work area, as a maximized window does.
+ * VS Code's own `maximized` workbench class is not used: it is not updated when the window is resized from the page.
+ */
+export function fillsWorkArea(size: WindowSize, area: WorkArea): boolean {
+	return size.width >= area.width && size.height >= area.height;
+}
+
+/**
+ * The size to restore a maximized window to when there is no size from before it was maximized
+ * (VS Code starts maximized): VS Code's default window size, but at most 80% of the work area so
+ * the restored window does not fill the screen again.
+ */
+export function defaultRestoredSize(area: WorkArea): WindowSize {
+	return {
+		width: Math.min(DEFAULT_RESTORED_SIZE.width, Math.round(area.width * 0.8)),
+		height: Math.min(DEFAULT_RESTORED_SIZE.height, Math.round(area.height * 0.8)),
+	};
+}
+
+/** Reads the work area of the screen. */
+export async function readWorkArea(driver: ScriptDriver): Promise<WorkArea> {
+	return driver.executeScript<WorkArea>(WORK_AREA_SCRIPT);
+}
+
+/**
+ * Makes the window fill the work area, as maximizing it does. VS Code offers no way to call the
+ * OS maximize from the page (on macOS, and with the default native window controls on Windows
+ * and Linux, the maximize button is not part of the page), so the window is moved to the top
+ * left corner of the work area and resized to it.
+ *
+ * @returns the size the window ended up with
+ */
+export async function fillWorkArea(driver: ScriptDriver, area: WorkArea, timeout: number, pollInterval = 100): Promise<WindowSize> {
+	await driver.executeScript(MOVE_SCRIPT, area.left, area.top);
+	return resizeWindow(driver, area.width, area.height, timeout, pollInterval);
+}
+
 /** Throws when the size is not a positive whole number of pixels. */
 export function validateWindowSize(width: number, height: number): void {
 	for (const [name, value] of [

@@ -64,3 +64,53 @@ describe('VSBrowser.setSize', function () {
 		expect(error).to.be.instanceOf(RangeError);
 	});
 });
+
+describe('VSBrowser.maximize and restore', function () {
+	this.timeout(60000);
+	let original: WindowSize;
+
+	async function workArea(): Promise<{ width: number; height: number }> {
+		return VSBrowser.instance.driver.executeScript('return { width: screen.availWidth, height: screen.availHeight };');
+	}
+
+	before(async function () {
+		original = await VSBrowser.instance.getSize();
+	});
+
+	after(async function () {
+		await VSBrowser.instance.setSize(original.width, original.height);
+	});
+
+	it('restores a maximized window to a smaller size', async function () {
+		const area = await workArea();
+		expect(await VSBrowser.instance.maximize()).to.deep.equal(area);
+		expect(await VSBrowser.instance.isMaximized()).to.be.true;
+
+		const restored = await VSBrowser.instance.restore();
+		expect(restored.width).to.be.below(area.width);
+		expect(restored.height).to.be.below(area.height);
+		expect(await VSBrowser.instance.getSize()).to.deep.equal(restored);
+		expect(await VSBrowser.instance.isMaximized()).to.be.false;
+	});
+
+	it('maximizes a window and restores the size it had before', async function () {
+		await VSBrowser.instance.setSize(800, 600);
+		expect(await VSBrowser.instance.isMaximized()).to.be.false;
+
+		expect(await VSBrowser.instance.maximize()).to.deep.equal(await workArea());
+		expect(await VSBrowser.instance.isMaximized()).to.be.true;
+		// page objects keep working at the new size
+		expect(await new ActivityBar().getViewControl('Explorer')).not.to.be.undefined;
+
+		expect(await VSBrowser.instance.restore()).to.deep.equal({ width: 800, height: 600 });
+		expect(await VSBrowser.instance.isMaximized()).to.be.false;
+	});
+
+	it('does nothing when the window is already in the requested state', async function () {
+		await VSBrowser.instance.setSize(800, 600);
+		expect(await VSBrowser.instance.restore()).to.deep.equal({ width: 800, height: 600 });
+		const area = await workArea();
+		await VSBrowser.instance.maximize();
+		expect(await VSBrowser.instance.maximize()).to.deep.equal(area);
+	});
+});

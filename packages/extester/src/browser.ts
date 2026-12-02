@@ -50,7 +50,16 @@ import {
 	supportsHiddenWindow,
 	trackOpened,
 } from './util/hiddenWindow';
-import { WindowSize, readWindowSize, resizeWindow, validateWindowSize } from './util/windowSize';
+import {
+	WindowSize,
+	defaultRestoredSize,
+	fillWorkArea,
+	fillsWorkArea,
+	readWindowSize,
+	readWorkArea,
+	resizeWindow,
+	validateWindowSize,
+} from './util/windowSize';
 
 export type { WindowSize } from './util/windowSize';
 
@@ -78,6 +87,8 @@ export class VSBrowser {
 	private opened: OpenedResources = { workspace: [], files: [] };
 	/** the size last requested with setSize, so a hidden window restart can restore it */
 	private requestedSize: WindowSize | undefined;
+	/** the window size before maximize(), for restore() */
+	private sizeBeforeMaximize: WindowSize | undefined;
 
 	private formatTimestamp(date: Date): string {
 		const pad = (num: number) => num.toString().padStart(2, '0');
@@ -593,7 +604,71 @@ export class VSBrowser {
 		validateWindowSize(width, height);
 		await this._driver.switchTo().defaultContent();
 		this.requestedSize = { width, height };
+		this.sizeBeforeMaximize = undefined;
 		return resizeWindow(this._driver, width, height, timeout);
+	}
+
+	/**
+	 * Maximize the VS Code window: make it fill the screen's work area (the screen without the
+	 * taskbar, Dock or menu bar), as the title bar's maximize button does. Resolves once the
+	 * workbench has been laid out at the new size. Does nothing when the window already fills
+	 * the work area, as it does when VS Code starts.
+	 *
+	 * VS Code offers no way to call the OS maximize from the page, so the window is moved and
+	 * resized to the work area instead. The window then has the size and position of a
+	 * maximized window, but the OS does not mark it as maximized (no restore button state,
+	 * no maximize animation).
+	 *
+	 * Like {@link setSize}, this switches WebDriver back to the top document.
+	 *
+	 * @param timeout how long to wait for the window and the layout to settle, in milliseconds (default: 10,000)
+	 * @returns the size the window ended up with
+	 */
+	async maximize(timeout: number = 10_000): Promise<WindowSize> {
+		await this._driver.switchTo().defaultContent();
+		const area = await readWorkArea(this._driver);
+		const current = await readWindowSize(this._driver);
+		if (fillsWorkArea(current, area)) {
+			return current;
+		}
+		this.sizeBeforeMaximize = current;
+		// a restarted hidden window opens maximized anyway
+		this.requestedSize = undefined;
+		return fillWorkArea(this._driver, area, timeout);
+	}
+
+	/**
+	 * Restore a maximized VS Code window, as the title bar's restore button does: give it back
+	 * the size it had before {@link maximize}. When VS Code started maximized and there is no
+	 * such size, the window gets VS Code's default size for a new window, 1200x800, or 80% of
+	 * the work area when that is smaller. Does nothing when the window is not maximized.
+	 *
+	 * Like {@link setSize}, this switches WebDriver back to the top document.
+	 *
+	 * @param timeout how long to wait for the window and the layout to settle, in milliseconds (default: 10,000)
+	 * @returns the size the window ended up with
+	 */
+	async restore(timeout: number = 10_000): Promise<WindowSize> {
+		await this._driver.switchTo().defaultContent();
+		const area = await readWorkArea(this._driver);
+		const current = await readWindowSize(this._driver);
+		if (!fillsWorkArea(current, area)) {
+			return current;
+		}
+		const size = this.sizeBeforeMaximize ?? defaultRestoredSize(area);
+		this.sizeBeforeMaximize = undefined;
+		return this.setSize(size.width, size.height, timeout);
+	}
+
+	/**
+	 * Whether the VS Code window is maximized: whether it fills the screen's work area. This is
+	 * also true after {@link setSize} with the size of the work area.
+	 *
+	 * Like {@link setSize}, this switches WebDriver back to the top document.
+	 */
+	async isMaximized(): Promise<boolean> {
+		await this._driver.switchTo().defaultContent();
+		return fillsWorkArea(await readWindowSize(this._driver), await readWorkArea(this._driver));
 	}
 
 	/**
