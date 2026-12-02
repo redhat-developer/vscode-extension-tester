@@ -56,6 +56,7 @@ export default defineConfig({
             'guides/code-coverage',
             'guides/locale-testing',
             'guides/hidden-window',
+            'guides/window-size',
             'guides/taking-screenshots',
             'guides/custom-page-objects',
             'guides/automated-version-updates',

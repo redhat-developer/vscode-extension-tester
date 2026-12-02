@@ -50,6 +50,9 @@ import {
 	supportsHiddenWindow,
 	trackOpened,
 } from './util/hiddenWindow';
+import { WindowSize, readWindowSize, resizeWindow, validateWindowSize } from './util/windowSize';
+
+export type { WindowSize } from './util/windowSize';
 
 export class VSBrowser {
 	static readonly baseVersion = '1.37.0';
@@ -73,6 +76,8 @@ export class VSBrowser {
 	private appendLogs = false;
 	/** what the window has open, as far as ExTester opened it, so a hidden window reload can open it again */
 	private opened: OpenedResources = { workspace: [], files: [] };
+	/** the size last requested with setSize, so a hidden window restart can restore it */
+	private requestedSize: WindowSize | undefined;
 
 	private formatTimestamp(date: Date): string {
 		const pad = (num: number) => num.toString().padStart(2, '0');
@@ -556,6 +561,52 @@ export class VSBrowser {
 	}
 
 	/**
+	 * Resize the VS Code window, for example to run a test at several window sizes.
+	 * Resolves once the workbench has been laid out at the new size.
+	 *
+	 * The size is the outer size of the window in CSS pixels; VS Code's zoom level does not change it.
+	 *
+	 * The window cannot get larger than the screen (on Linux CI, the Xvfb screen) or smaller
+	 * than VS Code's minimum of 400x270; it then stops at the nearest size it can take, and
+	 * the returned size tells which one. VS Code starts maximized, a maximized window is
+	 * resized as well. The window stays at the new size, also when a folder is opened or
+	 * the window reloads, until `setSize` is called again.
+	 *
+	 * Selenium's `driver.manage().window().setRect()` does not work against VS Code (Electron
+	 * lacks the DevTools command ChromeDriver uses for it), so use this method instead.
+	 *
+	 * Like {@link reloadWindow}, this switches WebDriver back to the top document, out of a
+	 * webview frame a test may have switched to.
+	 *
+	 * @param width outer width of the window in CSS pixels
+	 * @param height outer height of the window in CSS pixels
+	 * @param timeout how long to wait for the window and the layout to settle, in milliseconds (default: 10,000)
+	 * @returns the size the window ended up with
+	 *
+	 * @example
+	 * for (const [width, height] of [[1920, 1080], [1280, 720], [800, 600]]) {
+	 *   await VSBrowser.instance.setSize(width, height);
+	 *   expect(await new ActivityBar().getViewControl('Explorer')).not.to.be.undefined;
+	 * }
+	 */
+	async setSize(width: number, height: number, timeout: number = 10_000): Promise<WindowSize> {
+		validateWindowSize(width, height);
+		await this._driver.switchTo().defaultContent();
+		this.requestedSize = { width, height };
+		return resizeWindow(this._driver, width, height, timeout);
+	}
+
+	/**
+	 * Get the current outer size of the VS Code window in CSS pixels.
+	 *
+	 * Like {@link setSize}, this switches WebDriver back to the top document.
+	 */
+	async getSize(): Promise<WindowSize> {
+		await this._driver.switchTo().defaultContent();
+		return readWindowSize(this._driver);
+	}
+
+	/**
 	 * Opens one or more resources in the editor and optionally performs a follow-up action.
 	 *
 	 * This method accepts a variable number of arguments. All string arguments are interpreted
@@ -715,6 +766,11 @@ export class VSBrowser {
 		this._driver = driver;
 		forwardToCurrentSession(previousExecutor, driver);
 		initPageObjects(this.codeVersion, VSBrowser.baseVersion, getLocatorsPath(), this._driver, VSBrowser.browserName, this.customPageObjects?.locatorsPath);
+		if (this.requestedSize) {
+			// the new VS Code process opens its window maximized again
+			await this.waitForWorkbench();
+			await resizeWindow(this._driver, this.requestedSize.width, this.requestedSize.height, 10_000);
+		}
 		console.log(`Hidden window: VS Code restarted in ${Date.now() - startedMs} ms`);
 	}
 

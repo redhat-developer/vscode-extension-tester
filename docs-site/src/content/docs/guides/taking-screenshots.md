@@ -12,6 +12,8 @@ await VSBrowser.instance.takeScreenshot(basename: string)
 Captured screenshots will be saved to `<test-storage>/screenshots/<run-timestamp>/`, where `<run-timestamp>` is a `YYYYMMDDTHHMMSS` stamp for the current run. The default test storage folder is `$TMPDIR/test-resources`; override it with the `TEST_RESOURCES` environment variable.
 File name will be generated from given basename in the following format: `${basename}.png`.
 
+To capture the UI at several window sizes, resize the window with [`VSBrowser.instance.setSize`](/vscode-extension-tester/guides/window-size/) before each screenshot. A screenshot holds the window contents in device pixels: on a display with a scale factor of 2 (Retina, HiDPI), an 800x600 window gives a 1600x1200 PNG.
+
 ## Mocha integration
 
 Tester takes screenshots on all failed test cases. Screenshot name is
