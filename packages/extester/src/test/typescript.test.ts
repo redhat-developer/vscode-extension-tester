@@ -168,14 +168,14 @@ describe('VSRunner TypeScript consumers', function () {
 		assert.doesNotMatch(result.stderr, /npm install --save-dev tsx/);
 	});
 
-	function setupAndRun(pattern: string, locator?: string) {
+	function setupAndRun(pattern: string, locator?: string, mochaConfig?: string) {
 		const script = `
 			const { ExTester } = require(${JSON.stringify(require.resolve('../extester'))});
 			let setupStarted = false;
 			// Stands in for the VS Code/ChromeDriver downloads and the VSIX install.
 			ExTester.prototype.setupRequirements = async () => { setupStarted = true; };
 			ExTester.prototype.runTests = async () => 0;
-			const runOptions = ${JSON.stringify(locator ? { customPageObjects: { locatorsPath: locator } } : {})};
+			const runOptions = ${JSON.stringify({ ...(locator && { customPageObjects: { locatorsPath: locator } }), ...(mochaConfig && { config: mochaConfig }) })};
 			new ExTester(require('node:path').join(process.cwd(), 'storage')).setupAndRunTests([${JSON.stringify(pattern)}], 'latest', {}, runOptions)
 				.then(() => console.log('setup started: ' + setupStarted))
 				.catch(error => { console.error(error.message); console.error('setup started: ' + setupStarted); process.exitCode = 1; });
@@ -206,6 +206,30 @@ describe('VSRunner TypeScript consumers', function () {
 		installTsx();
 		write('example.test.ts', "it('TS test', () => {});");
 		assert.match(setupAndRun('*.test.ts').stdout, /setup started: true/);
+	});
+
+	it('reports a missing tsx for an explicit TypeScript mocha config but skips an auto-discovered one', () => {
+		write('example.test.js', "it('JS executed', () => {});");
+		write('.mocharc.ts', 'export default { timeout: 1000 };');
+		assert.match(setupAndRun('*.test.js').stdout, /setup started: true/);
+		const result = setupAndRun('*.test.js', undefined, '.mocharc.ts');
+		assert.equal(result.status, 1, result.stdout + result.stderr);
+		assert.match(result.stderr, /npm install --save-dev tsx/);
+		assert.match(result.stderr, /setup started: false/);
+	});
+
+	it('keeps the loader of a TypeScript mocha config for global fixtures that load TypeScript', () => {
+		installTsx();
+		write('helper.ts', 'export const answer: number = 42;');
+		write(
+			'.mocharc.ts',
+			"export default { globalSetup() { require('node:assert/strict').equal(require('./helper').answer, 42); console.log('global setup loaded helper'); } };",
+		);
+		write('example.test.js', "it('JS executed', () => {});");
+		const result = run('*.test.js');
+		assert.equal(result.status, 0, result.stdout + result.stderr);
+		assert.match(result.stdout, /global setup loaded helper/);
+		assert.match(result.stdout, /1 passing/);
 	});
 
 	it('runs JavaScript without tsx', () => {

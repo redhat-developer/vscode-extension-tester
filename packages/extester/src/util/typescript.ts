@@ -24,7 +24,7 @@ import * as path from 'node:path';
  * `--import tsx`) are skipped, so existing loader setups keep working without `tsx`.
  */
 function findUnhandledTypeScript(files: Iterable<string>): string | undefined {
-	return Array.from(files).find((file) => /\.(?:ts|tsx|cts)$/.test(file) && !require.extensions[path.extname(file)]);
+	return Array.from(files).find((file) => /\.(?:ts|tsx|cts|mts)$/.test(file) && !require.extensions[path.extname(file)]);
 }
 
 /**

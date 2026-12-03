@@ -18,6 +18,7 @@
 import * as fs from 'fs-extra';
 import { globSync } from 'glob';
 import * as yaml from 'js-yaml';
+import { parse as parseJsonc, printParseErrorCode, type ParseError } from 'jsonc-parser';
 import Mocha from 'mocha';
 import * as path from 'node:path';
 import sanitize from 'sanitize-filename';
@@ -225,6 +226,115 @@ function userFixtures(fixtures: unknown, enabled: boolean | undefined): GlobalFi
 }
 
 /**
+ * Mocha configuration files looked up in the current working directory when none is given,
+ * in order of priority. The names Mocha supports keep Mocha's own order, so the Mocha CLI and
+ * ExTester pick the same file. The JavaScript and TypeScript names only ExTester supports follow
+ * `.mocharc.js`, so an existing `.mocharc.js` keeps winning over a `.mocharc.ts` it may have been
+ * compiled from.
+ */
+export const DEFAULT_MOCHA_CONFIG_FILES = [
+	'.mocharc.cjs',
+	'.mocharc.js',
+	'.mocharc.mjs',
+	'.mocharc.cts',
+	'.mocharc.ts',
+	'.mocharc.mts',
+	'.mocharc.yaml',
+	'.mocharc.yml',
+	'.mocharc.jsonc',
+	'.mocharc.json',
+];
+
+const SUPPORTED_MOCHA_CONFIG = '.js, .cjs, .mjs, .ts, .cts, .mts, .json, .jsonc, .yml or .yaml';
+
+/**
+ * Resolve the Mocha configuration file a run uses.
+ * @param config path given with `-m` / `run.mochaConfig`, returned as is when set
+ * @returns the given path, else the first default `.mocharc.*` file in the current working directory, else `undefined`
+ */
+export function findMochaConfig(config?: string): string | undefined {
+	if (config) {
+		return config;
+	}
+	const cwd = path.resolve('.');
+	return DEFAULT_MOCHA_CONFIG_FILES.map((name) => path.join(cwd, name)).find((file) => fs.existsSync(file));
+}
+
+/** Use the default export of an ES module (`export default {...}`) as the options object. */
+function unwrapDefaultExport(mod: unknown): Mocha.MochaOptions {
+	if (mod && typeof mod === 'object' && 'default' in mod && (mod as { __esModule?: boolean }).__esModule) {
+		return ((mod as { default: unknown }).default ?? {}) as Mocha.MochaOptions;
+	}
+	return (mod ?? {}) as Mocha.MochaOptions;
+}
+
+function parseYamlConfig(file: string): Mocha.MochaOptions {
+	// js-yaml 5 throws on an empty stream and its default (YAML 1.2 core) schema no longer applies merge
+	// keys (`<<`). Keep the js-yaml 4 behaviour mocha itself still has: merge keys are honoured, and an
+	// empty or comment-only file means "no options".
+	const docs = yaml.loadAll(fs.readFileSync(file, 'utf-8'), { schema: MOCHARC_YAML_SCHEMA });
+	if (docs.length > 1) {
+		throw new Error('expected a single YAML document');
+	}
+	return (docs[0] as Mocha.MochaOptions | null | undefined) ?? {};
+}
+
+function parseJsoncConfig(file: string): Mocha.MochaOptions {
+	const text = fs.readFileSync(file, 'utf-8');
+	const errors: ParseError[] = [];
+	const parsed = parseJsonc(text, errors, { allowTrailingComma: true }) as Mocha.MochaOptions | undefined;
+	if (errors.length > 0) {
+		const { error, offset } = errors[0];
+		const line = text.slice(0, offset).split('\n').length;
+		throw new Error(`${printParseErrorCode(error)} at line ${line}`);
+	}
+	return parsed ?? {};
+}
+
+/**
+ * Load a JavaScript or TypeScript configuration module. TypeScript is compiled with the
+ * consumer's `tsx`, the same way as TypeScript tests, unless a require hook is already installed.
+ * The loader is removed again right after, so it cannot leak into the test run.
+ */
+function requireConfig(file: string): Mocha.MochaOptions {
+	const unregister = registerTypeScript([file]);
+	try {
+		return unwrapDefaultExport(require(path.resolve(file)));
+	} finally {
+		unregister?.();
+	}
+}
+
+function parseConfig(file: string, parse: (file: string) => Mocha.MochaOptions): Mocha.MochaOptions {
+	try {
+		return parse(file);
+	} catch (err) {
+		throw new Error(`Failed to parse mocha configuration ${file}: ${err}`);
+	}
+}
+
+/**
+ * Read a Mocha configuration file in any supported format.
+ * @throws an error naming the file when it has an unsupported extension or cannot be parsed or loaded
+ */
+export function readMochaConfig(file: string): Mocha.MochaOptions {
+	if (/\.(?:yml|yaml)$/.test(file)) {
+		return parseConfig(file, parseYamlConfig);
+	}
+	if (file.endsWith('.jsonc')) {
+		return parseConfig(file, parseJsoncConfig);
+	}
+	if (/\.(?:[cm]?js|json|[cm]?ts)$/.test(file)) {
+		try {
+			return requireConfig(file);
+		} catch (err) {
+			throw new Error(`Failed to load mocha configuration ${file}: ${err}`);
+		}
+	}
+	throw new Error(`Unsupported mocha configuration file extension: ${file}. Use ${SUPPORTED_MOCHA_CONFIG}.`);
+}
+
+/**
  * Mocha runner wrapper
  */
 export class VSRunner {
@@ -237,6 +347,8 @@ export class VSRunner {
 	private readonly customPageObjects?: CustomPageObjectsOptions;
 	private readonly locale: string | undefined;
 	private readonly seedFiles?: SeedFilesOptions;
+	/** The Mocha configuration file the options were loaded from, if any */
+	private mochaConfigFile?: string;
 
 	constructor(
 		bin: string,
@@ -270,7 +382,10 @@ export class VSRunner {
 		let unregister: (() => void) | undefined;
 		return new Promise<number>((resolve) => {
 			const testFiles = expandTestFiles(testFilesPattern);
-			unregister = registerTypeScript(withLocators(testFiles, this.customPageObjects));
+			// Keep a TypeScript Mocha config's loader for the whole run: its global fixtures run
+			// later and may load more TypeScript, even when every test file is JavaScript.
+			const loaderInputs = withLocators(testFiles, this.customPageObjects);
+			unregister = registerTypeScript(this.mochaConfigFile ? [...loaderInputs, this.mochaConfigFile] : loaderInputs);
 
 			const self = this;
 			const mocha = new Mocha(this.mochaOptions);
@@ -377,53 +492,22 @@ export class VSRunner {
 	}
 
 	private loadConfig(config?: string): Mocha.MochaOptions {
-		const defaultFiles = ['.mocharc.js', '.mocharc.json', '.mocharc.yml', '.mocharc.yaml'];
-		let conf: Mocha.MochaOptions = {};
 		const isExplicit = !!config;
-		let file = config;
-		if (!config) {
-			file = path.resolve('.');
-			for (const defFile of defaultFiles) {
-				if (fs.existsSync(path.join(file, defFile))) {
-					file = path.join(file, defFile);
-					break;
-				}
-			}
-		}
+		const file = findMochaConfig(config);
+		let conf: Mocha.MochaOptions = {};
 
 		if (file && fs.existsSync(file) && fs.statSync(file).isFile()) {
 			console.log(`Loading mocha configuration from ${file}`);
-			if (/\.(yml|yaml)$/.test(file)) {
-				try {
-					// js-yaml 5 throws on an empty stream and its default (YAML 1.2 core) schema no longer applies merge
-					// keys (`<<`). Keep the js-yaml 4 behaviour mocha itself still has: merge keys are honoured, and an
-					// empty or comment-only file means "no options".
-					const docs = yaml.loadAll(fs.readFileSync(file, 'utf-8'), { schema: MOCHARC_YAML_SCHEMA });
-					if (docs.length > 1) {
-						throw new Error('expected a single YAML document');
-					}
-					conf = (docs[0] as Mocha.MochaOptions | null | undefined) ?? {};
-				} catch (err) {
-					if (isExplicit) {
-						throw new Error(`Failed to parse mocha configuration ${file}: ${err}`);
-					}
-					console.log(`Invalid mocha configuration file ${file}, will be ignored:`, err);
-				}
-			} else if (/\.(js|json)$/.test(file)) {
-				try {
-					conf = require(path.resolve(file));
-				} catch (err) {
-					if (isExplicit) {
-						throw new Error(`Failed to load mocha configuration ${file}: ${err}`);
-					}
-					console.log(`Invalid mocha configuration file ${file}, will be ignored:`, err);
-				}
-			} else {
-				const msg = `Unsupported mocha configuration file extension: ${file}. Use .js, .json, .yml or .yaml.`;
+			try {
+				// Copy the options: the module export may be cached, frozen or an ES module namespace.
+				conf = { ...readMochaConfig(file) };
+				this.mochaConfigFile = file;
+			} catch (err) {
 				if (isExplicit) {
-					throw new Error(msg);
+					throw err;
 				}
-				console.log(msg);
+				const message = err instanceof Error ? err.message : String(err);
+				console.log(`Ignoring mocha configuration ${file}: ${message}`);
 			}
 		}
 
