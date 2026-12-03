@@ -649,28 +649,35 @@ export function xpathLiteral(value: string): string {
 }
 
 /**
- * Keep only the elements that are displayed, or all of them when none is.
- *
- * VS Code keeps the iframe of a webview created with `retainContextWhenHidden` in the DOM while
- * the webview is hidden. Its overlay only gets `visibility: hidden` and keeps its last position and
- * size, so the geometry of a hidden webview is the same as that of the visible one in the same
- * editor group or view container, and {@link findBestContainingElement} cannot tell them apart.
- *
- * When no element is reported as displayed, for example while VS Code is still laying out a view,
- * every element is returned so that callers fall back to choosing by geometry alone.
- *
- * @param elements the candidate elements
- * @returns the displayed elements, or all elements when none is displayed
+ * Tell for each element whether it is rendered and not hidden by `visibility`, in one round trip.
+ * When the check cannot run, no element is reported as displayed, so callers choose by geometry alone.
  */
-export async function preferDisplayedElements(elements: WebElement[]): Promise<WebElement[]> {
-	if (elements.length <= 1) {
-		return elements;
+async function getDisplayedFlags(elements: WebElement[]): Promise<boolean[]> {
+	try {
+		return await elements[0]
+			.getDriver()
+			.executeScript<boolean[]>(
+				`return arguments[0].map((el) => el.getClientRects().length > 0 && getComputedStyle(el).visibility === 'visible');`,
+				elements,
+			);
+	} catch {
+		return elements.map(() => false);
 	}
-	const displayed = await Promise.all(elements.map((el) => el.isDisplayed().catch(() => false)));
-	const visible = elements.filter((_, i) => displayed[i]);
-	return visible.length > 0 ? visible : elements;
 }
 
+/**
+ * Pick the element that overlaps the container the most.
+ *
+ * VS Code keeps the iframe of a webview created with `retainContextWhenHidden` in the DOM while the
+ * webview is hidden. Its overlay only gets `visibility: hidden` and keeps its last position and size,
+ * so a hidden webview overlaps its editor group or view container as much as the visible one does.
+ * Displayed elements that overlap the container are therefore preferred over hidden ones. A hidden
+ * element is still chosen when it is the only one in the container, e.g. while VS Code is showing it.
+ *
+ * @param container the rectangle of the container
+ * @param testElements the candidate elements
+ * @returns the best element, or undefined when none overlaps the container
+ */
 export async function findBestContainingElement(container: IRectangle, testElements: WebElement[]): Promise<WebElement | undefined> {
 	if (testElements.length === 0) {
 		return undefined;
@@ -681,41 +688,44 @@ export async function findBestContainingElement(container: IRectangle, testEleme
 		return testElements[0];
 	}
 
-	const rects = await Promise.all(testElements.map((el) => el.getRect()));
+	const [rects, displayed] = await Promise.all([Promise.all(testElements.map((el) => el.getRect())), getDisplayedFlags(testElements)]);
 
 	// When the container has not been laid out yet its rect is {0,0,0,0}.
 	// In that case overlap with any non-zero-position iframe would be negative
 	// for all candidates, causing the function to incorrectly return undefined.
-	// Fall back to picking the element with the largest own area so that the
-	// poll loop in switchToFrame can still make progress.
+	// Fall back to picking a displayed element with the largest own area so that
+	// the poll loop in switchToFrame can still make progress.
 	const containerArea = container.width * container.height;
 	if (containerArea === 0) {
-		let bestIdx = 0;
-		for (let i = 1; i < rects.length; i++) {
-			if (rects[i].width * rects[i].height > rects[bestIdx].width * rects[bestIdx].height) {
-				bestIdx = i;
-			}
-		}
-		return testElements[bestIdx];
+		const ownAreas = rects.map((rect) => rect.width * rect.height);
+		return testElements[pickBest(ownAreas, displayed)];
 	}
 
 	// Normal case: pick the iframe whose intersection with the container is largest.
+	// Both spans must be non-negative, otherwise the element lies outside the container.
 	const areas = rects.map((rect) => {
-		const ax = Math.max(container.x, rect.x);
-		const ay = Math.max(container.y, rect.y);
-		const bx = Math.min(container.x + container.width, rect.x + rect.width);
-		const by = Math.min(container.y + container.height, rect.y + rect.height);
-		return (bx - ax) * (by - ay);
+		const width = Math.min(container.x + container.width, rect.x + rect.width) - Math.max(container.x, rect.x);
+		const height = Math.min(container.y + container.height, rect.y + rect.height) - Math.max(container.y, rect.y);
+		return width < 0 || height < 0 ? -1 : width * height;
 	});
+	const bestIdx = pickBest(areas, displayed);
+	return bestIdx === -1 ? undefined : testElements[bestIdx];
+}
 
-	let bestIdx: number = -1;
-	for (let i = 0; i < testElements.length; i++) {
+/**
+ * Index of the largest non-negative area, preferring displayed elements with a positive area.
+ * Returns -1 when every area is negative.
+ */
+function pickBest(areas: number[], displayed: boolean[]): number {
+	const rank = (i: number) => (displayed[i] && areas[i] > 0 ? 1 : 0);
+	let bestIdx = -1;
+	for (let i = 0; i < areas.length; i++) {
 		if (areas[i] < 0) {
 			continue;
 		}
-		if (bestIdx === -1 || areas[i] > areas[bestIdx]) {
+		if (bestIdx === -1 || rank(i) > rank(bestIdx) || (rank(i) === rank(bestIdx) && areas[i] > areas[bestIdx])) {
 			bestIdx = i;
 		}
 	}
-	return bestIdx === -1 ? undefined : testElements[bestIdx];
+	return bestIdx;
 }

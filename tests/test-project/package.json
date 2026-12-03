@@ -128,6 +128,11 @@
           "icon": "./media/paw-outline.svg",
           "id": "myPanel",
           "title": "My Panel"
+        },
+        {
+          "icon": "./media/paw-outline.svg",
+          "id": "myRetainedPanel",
+          "title": "My Retained Panel"
         }
       ]
     },
@@ -159,6 +164,14 @@
         {
           "id": "myPanelView",
           "name": "My Panel View",
+          "type": "webview",
+          "icon": "icons/logo.png"
+        }
+      ],
+      "myRetainedPanel": [
+        {
+          "id": "myRetainedPanelView",
+          "name": "My Retained Panel View",
           "type": "webview",
           "icon": "icons/logo.png"
         }

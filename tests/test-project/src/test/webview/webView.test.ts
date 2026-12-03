@@ -130,104 +130,65 @@ describe('WebViews', function () {
 		}
 	});
 
-	describe('Several WebViews', function () {
-		let view: WebView;
-		let tabs: string[];
-
-		after(async function () {
-			await new EditorView().closeAllEditors();
-		});
-
-		before(async function () {
-			this.timeout(45_000);
-			const workbench = new Workbench();
-			for (let i = 0; i < 3; i++) {
-				await workbench.executeCommand('Webview Test Column 1');
-				// Wait for the tab count to reach the expected value before issuing
-				// the next command, so each webview has a distinct title captured
-				// later.
-				await waitFor(
-					async () => {
-						const titles = await new EditorView().getOpenEditorTitles();
-						return titles.length >= i + 1;
-					},
-					{ timeout: 10_000, pollInterval: 500, message: `WebView ${i + 1} did not open` },
-				);
-			}
-
-			tabs = await new EditorView().getOpenEditorTitles();
-		});
-		for (let i = 0; i < 3; i++) {
-			describe(`WebView ${i}`, function () {
-				before(async function () {
-					// Allow extra headroom: openEditor + switchToFrame(10_000) both need time.
-					this.timeout(20_000);
-					await new EditorView().openEditor(tabs[i]);
-					view = new WebView();
-					await view.switchToFrame(10_000);
-				});
-				it('findWebElement works', async function () {
-					const element = await view.findWebElement(By.css('h1'));
-					expect(await element.getText()).has.string(`This is a web view with title: ${tabs[i]}`);
-				});
-
-				it('findWebElements works', async function () {
-					const elements = await view.findWebElements(By.css('h1'));
-					expect(elements.length).equals(1);
-				});
-
-				after(async function () {
-					await view.switchBack();
-				});
-			});
-		}
-	});
-
-	describe('Several WebViews That Retain Context When Hidden', function () {
+	const severalWebViews = [
+		{ suite: 'Several WebViews', command: 'Webview Test Column 1' },
 		// Hidden webviews created with retainContextWhenHidden keep their iframe in the
 		// DOM, in the same place as the visible one, so the page object must ignore them (#1890).
-		let view: WebView;
-		let tabs: string[];
+		{ suite: 'Several WebViews That Retain Context When Hidden', command: 'Webview Test Retained' },
+	];
+	for (const { suite, command } of severalWebViews) {
+		describe(suite, function () {
+			let view: WebView;
+			let tabs: string[];
 
-		after(async function () {
-			await new EditorView().closeAllEditors();
-		});
-
-		before(async function () {
-			this.timeout(45_000);
-			const workbench = new Workbench();
-			for (let i = 0; i < 3; i++) {
-				await workbench.executeCommand('Webview Test Retained');
-				await waitFor(
-					async () => {
-						const titles = await new EditorView().getOpenEditorTitles();
-						return titles.length >= i + 1;
-					},
-					{ timeout: 10_000, pollInterval: 500, message: `Retained WebView ${i + 1} did not open` },
-				);
-			}
-
-			tabs = await new EditorView().getOpenEditorTitles();
-			expect(tabs.length).equals(3);
-		});
-		for (let i = 0; i < 3; i++) {
-			describe(`Retained WebView ${i}`, function () {
-				before(async function () {
-					this.timeout(20_000);
-					await new EditorView().openEditor(tabs[i]);
-					view = new WebView();
-					await view.switchToFrame(10_000);
-				});
-
-				it('switches to the visible webview', async function () {
-					const element = await view.findWebElement(By.css('h1'));
-					expect(await element.getText()).has.string(`This is a web view with title: ${tabs[i]}`);
-				});
-
-				after(async function () {
-					await view.switchBack();
-				});
+			after(async function () {
+				await new EditorView().closeAllEditors();
 			});
-		}
-	});
+
+			before(async function () {
+				this.timeout(45_000);
+				const workbench = new Workbench();
+				for (let i = 0; i < 3; i++) {
+					await workbench.executeCommand(command);
+					// Wait for the tab count to reach the expected value before issuing
+					// the next command, so each webview has a distinct title captured
+					// later.
+					await waitFor(
+						async () => {
+							const titles = await new EditorView().getOpenEditorTitles();
+							return titles.length >= i + 1;
+						},
+						{ timeout: 10_000, pollInterval: 500, message: `WebView ${i + 1} did not open` },
+					);
+				}
+
+				tabs = await new EditorView().getOpenEditorTitles();
+				expect(tabs.length).equals(3);
+			});
+			for (let i = 0; i < 3; i++) {
+				describe(`WebView ${i}`, function () {
+					before(async function () {
+						// Allow extra headroom: openEditor + switchToFrame(10_000) both need time.
+						this.timeout(20_000);
+						await new EditorView().openEditor(tabs[i]);
+						view = new WebView();
+						await view.switchToFrame(10_000);
+					});
+					it('findWebElement works', async function () {
+						const element = await view.findWebElement(By.css('h1'));
+						expect(await element.getText()).has.string(`This is a web view with title: ${tabs[i]}`);
+					});
+
+					it('findWebElements works', async function () {
+						const elements = await view.findWebElements(By.css('h1'));
+						expect(elements.length).equals(1);
+					});
+
+					after(async function () {
+						await view.switchBack();
+					});
+				});
+			}
+		});
+	}
 });

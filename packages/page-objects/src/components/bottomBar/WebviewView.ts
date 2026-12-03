@@ -19,7 +19,7 @@
 import { IRectangle, Locator, WebElement, error } from 'selenium-webdriver';
 import { AbstractElement } from '../AbstractElement';
 import WebviewMixin from '../WebviewMixin';
-import { findBestContainingElement, preferDisplayedElements } from '../../locators/locators';
+import { findBestContainingElement } from '../../locators/locators';
 
 /**
  * Page object representing a user-contributed panel implemented using a Webview.
@@ -36,9 +36,7 @@ class WebviewViewBase extends AbstractElement {
 	}
 
 	async getViewToSwitchTo(): Promise<WebElement | undefined> {
-		// Hidden webviews that retain their context stay in the DOM with their last
-		// geometry, so drop them before choosing by geometry.
-		const frames = await preferDisplayedElements(await this.getDriver().findElements(WebviewViewBase.locators.WebView.iframe));
+		const frames = await this.getDriver().findElements(WebviewViewBase.locators.WebView.iframe);
 		if (frames.length <= 1) {
 			// Nothing to choose between, so the container's geometry is not needed.
 			return frames[0];

@@ -118,6 +118,10 @@ export function activate(context: vscode.ExtensionContext) {
 	);
 	context.subscriptions.push(vscode.window.registerWebviewViewProvider('myPanelView', new MyPanelView()));
 	context.subscriptions.push(vscode.window.registerWebviewViewProvider('mySidePanelView', new MySidePanelView()));
+	// Hidden webview views that retain their context stay in the DOM (#1890)
+	context.subscriptions.push(
+		vscode.window.registerWebviewViewProvider('myRetainedPanelView', new MyRetainedPanelView(), { webviewOptions: { retainContextWhenHidden: true } }),
+	);
 
 	vscode.commands.registerCommand('extension.treeItemAction', async () => {});
 }
@@ -126,10 +130,12 @@ export function deactivate() {}
 
 let emptyViewNoContent: boolean = true;
 const emitter = new vscode.EventEmitter<undefined>();
+// Numbers the test webviews so that tests can tell them apart by title
+let webViewCount = 0;
 
 function openTestView(viewColumn: vscode.ViewColumn, retainContextWhenHidden: boolean = false) {
-	const randomWebViewTitle = 'Test WebView ' + Math.floor(Math.random() * 100);
-	const panel = vscode.window.createWebviewPanel('testView', randomWebViewTitle, viewColumn, { retainContextWhenHidden });
+	const webViewTitle = 'Test WebView ' + ++webViewCount;
+	const panel = vscode.window.createWebviewPanel('testView', webViewTitle, viewColumn, { retainContextWhenHidden });
 	const disposables: vscode.Disposable[] = [];
 
 	const update = (title: string) => {
@@ -146,7 +152,7 @@ function openTestView(viewColumn: vscode.ViewColumn, retainContextWhenHidden: bo
 			</body>
 			</html>`;
 	};
-	update(randomWebViewTitle);
+	update(webViewTitle);
 
 	panel.onDidDispose(
 		() => {
@@ -164,7 +170,7 @@ function openTestView(viewColumn: vscode.ViewColumn, retainContextWhenHidden: bo
 	panel.onDidChangeViewState(
 		() => {
 			if (panel.visible) {
-				update(randomWebViewTitle);
+				update(webViewTitle);
 			}
 		},
 		null,
@@ -183,5 +189,12 @@ class MySidePanelView implements vscode.WebviewViewProvider {
 	resolveWebviewView(webviewView: vscode.WebviewView): void | Thenable<void> {
 		webviewView.webview.html =
 			'<!DOCTYPE html><html><head><title>My Side Panel View</title></head><body><div><h1>Shopping Side List</h1><ul><li>Side Apple</li><li>Side Banana</li></ul></div></body></html>';
+	}
+}
+
+class MyRetainedPanelView implements vscode.WebviewViewProvider {
+	resolveWebviewView(webviewView: vscode.WebviewView): void | Thenable<void> {
+		webviewView.webview.html =
+			'<!DOCTYPE html><html><head><title>My Retained Panel View</title></head><body><div><h1>Retained List</h1><ul><li>Retained Apple</li><li>Retained Banana</li></ul></div></body></html>';
 	}
 }

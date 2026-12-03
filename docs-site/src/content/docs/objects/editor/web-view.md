@@ -28,7 +28,7 @@ await webview.switchToFrame(5_000);
 await webview.switchBack();
 ```
 
-`switchToFrame()` switches into the web view that is shown in the editor this page object stands for. Web views that are open but hidden, including those created with `retainContextWhenHidden` that VS Code keeps in the page, are skipped. To work with a web view in another tab, open that tab first, e.g. with `new EditorView().openEditor('title')`.
+`switchToFrame()` switches into the web view that is shown in the editor this page object stands for. Web views created with `retainContextWhenHidden` stay in the page while their tab is in the background, in the same place as the shown one, so a shown web view is preferred over hidden ones. To work with a web view in another tab, open that tab first, e.g. with `new EditorView().openEditor('title')`.
 
 ## Searching for Elements Inside a Web View
 
