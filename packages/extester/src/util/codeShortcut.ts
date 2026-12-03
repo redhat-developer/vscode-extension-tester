@@ -30,7 +30,7 @@ export interface CodeShortcut {
 }
 
 const PREFIX = 'extest-code-';
-const OWNER = new RegExp(`^${PREFIX}(\\d+)-`);
+const OWNER = new RegExp(String.raw`^${PREFIX}(\d+)-`);
 
 /**
  * Links the VS Code folder from a new, private temporary folder and returns the binary path through that link.
@@ -85,12 +85,11 @@ async function removeStaleShortcuts(tmpRoot: string): Promise<void> {
 	} catch {
 		return;
 	}
-	for (const entry of entries) {
+	const stale = entries.filter((entry) => {
 		const pid = Number(OWNER.exec(entry)?.[1]);
-		if (pid && pid !== process.pid && !isRunning(pid)) {
-			await removeShortcut(path.join(tmpRoot, entry));
-		}
-	}
+		return pid > 0 && pid !== process.pid && !isRunning(pid);
+	});
+	await Promise.all(stale.map((entry) => removeShortcut(path.join(tmpRoot, entry))));
 }
 
 function isRunning(pid: number): boolean {
