@@ -138,10 +138,23 @@ describe('Output View/Text Views', function () {
 			expect(text).not.empty;
 		});
 
+		it('executeCommand waits for the command to finish', async function () {
+			this.timeout(30_000);
+			const command = `${process.platform === 'win32' ? 'start-sleep -s' : 'sleep'} 3`;
+			const start = Date.now();
+			await terminal.executeCommand(command, 15_000);
+			expect(Date.now() - start).to.be.at.least(2_800);
+		});
+
 		it('executeCommand works', async function () {
 			const command = `${process.platform === 'win32' ? 'start-sleep -s' : 'sleep'} 2`;
 			await terminal.executeCommand(command, 5000);
 			expect(await terminal.getText()).to.have.string('sleep');
+		});
+
+		it('executeCommand detects a command that clears the terminal', async function () {
+			this.timeout(15_000);
+			await terminal.executeCommand('clear', 5000);
 		});
 
 		it('newTerminal opens a new term channel', async function () {

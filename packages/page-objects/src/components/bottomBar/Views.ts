@@ -15,7 +15,7 @@
  * limitations under the License.
  */
 
-import { error, Key, until, WebElement } from 'selenium-webdriver';
+import { By, error, Key, until, WebElement } from 'selenium-webdriver';
 import { BottomBarPanel, ContentAssist, Workbench } from '../..';
 import { TextView, ChannelView } from './AbstractViews';
 import { ElementWithContextMenu } from '../ElementWithContextMenu';
@@ -116,13 +116,25 @@ export class TerminalView extends ChannelView {
 	}
 
 	/**
-	 * Execute command in the internal terminal and wait for results
+	 * Execute command in the internal terminal.
+	 *
+	 * With a timeout, waits for the command to finish. Completion is read from VS Code shell integration
+	 * (the decoration it draws next to each finished command). When shell integration is not active in the
+	 * terminal, the method falls back to waiting until the terminal cursor leaves the start of the line,
+	 * which does not guarantee that the command has finished.
+	 *
+	 * Without a timeout, the method does not wait for the command to finish, so it can start long-running
+	 * commands such as servers or watchers.
+	 *
 	 * @param command text of the command
 	 * @param timeout optional maximum time to wait for completion in milliseconds, 0 for unlimited
-	 * @returns Promise resolving when the command is finished
+	 * @returns Promise resolving when the command is finished, or when it was sent if no timeout is given
+	 * @throws Error if the command does not finish within the timeout
 	 */
-	async executeCommand(command: string, timeout: number = 0): Promise<void> {
+	async executeCommand(command: string, timeout?: number): Promise<void> {
 		const input = await this.getActiveInput();
+		const terminal = await input.findElement(TerminalView.locators.TerminalView.wrapper);
+		const before = await this.getCommandDecorationIds(terminal);
 
 		try {
 			await input.clear();
@@ -131,10 +143,26 @@ export class TerminalView extends ChannelView {
 		}
 		await input.sendKeys(command, Key.ENTER);
 
-		// Wait for command to complete by monitoring cursor position
-		const effectiveTimeout = timeout > 0 ? timeout : 30000;
+		const waitForCompletion = timeout !== undefined;
+		const effectiveTimeout = timeout === undefined ? 30000 : timeout > 0 ? timeout : Infinity;
 		await this.getWaitHelper().forCondition(
 			async () => {
+				if (waitForCompletion) {
+					const now = await this.getCommandDecorationIds(terminal);
+					if (now.finished.some((id) => !before.finished.includes(id))) {
+						return true;
+					}
+					// a new prompt replaced the one the command was typed at,
+					// happens when no finished decoration is drawn, e.g. after 'clear'
+					if (before.pending.length > 0 && now.pending.length > 0 && now.pending.every((id) => !before.pending.includes(id))) {
+						return true;
+					}
+					if (now.finished.length > 0 || now.pending.length > 0) {
+						// shell integration is active, wait for the command decoration
+						return false;
+					}
+				}
+				// no shell integration, wait for the cursor to move
 				const style = await input.getCssValue('left');
 				return style !== '0px';
 			},
@@ -144,6 +172,23 @@ export class TerminalView extends ChannelView {
 				message: `Terminal command did not complete within ${effectiveTimeout}ms`,
 			},
 		);
+	}
+
+	/**
+	 * Find the command decorations that shell integration draws in a terminal.
+	 * @param terminal wrapper element of the terminal
+	 * @returns Promise resolving to the element ids of the decorations of finished commands,
+	 * and of the pending ones (the current prompt or a running command)
+	 */
+	private async getCommandDecorationIds(terminal: WebElement): Promise<{ finished: string[]; pending: string[] }> {
+		const ids = async (locator: By) => {
+			const decorations = await terminal.findElements(locator);
+			return await Promise.all(decorations.map((decoration) => decoration.getId()));
+		};
+		return {
+			finished: await ids(TerminalView.locators.TerminalView.finishedCommandDecoration),
+			pending: await ids(TerminalView.locators.TerminalView.pendingCommandDecoration),
+		};
 	}
 
 	/**

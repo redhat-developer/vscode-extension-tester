@@ -93,6 +93,9 @@ export interface Locators {
 		actionsLabel: string;
 		textArea: By;
 		activeTextArea: By;
+		wrapper: By;
+		pendingCommandDecoration: By;
+		finishedCommandDecoration: By;
 		killTerminal: By;
 		newTerminal: By;
 		tabList: By;
