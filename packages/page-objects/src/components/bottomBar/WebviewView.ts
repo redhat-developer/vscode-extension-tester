@@ -16,7 +16,7 @@
  */
 
 /* eslint-disable no-redeclare */
-import { Locator, WebElement } from 'selenium-webdriver';
+import { IRectangle, Locator, WebElement, error } from 'selenium-webdriver';
 import { AbstractElement } from '../AbstractElement';
 import WebviewMixin from '../WebviewMixin';
 import { findBestContainingElement } from '../../locators/locators';
@@ -27,11 +27,45 @@ import { findBestContainingElement } from '../../locators/locators';
 class WebviewViewBase extends AbstractElement {
 	constructor(base: Locator | WebElement = WebviewViewBase.locators.Workbench.constructor, enclosingItem?: WebElement | Locator) {
 		super(base, enclosingItem);
+		// When built on another page object, e.g. `new WebviewView(new SideBarView())`,
+		// keep that object's locator so the container can be looked up again once
+		// its DOM reference goes stale.
+		if (!this.locatorInfo && base instanceof AbstractElement) {
+			this.locatorInfo = base.getLocatorInfo();
+		}
 	}
 
 	async getViewToSwitchTo(): Promise<WebElement | undefined> {
 		const frames = await this.getDriver().findElements(WebviewViewBase.locators.WebView.iframe);
-		return findBestContainingElement(await this.getRect(), frames);
+		if (frames.length <= 1) {
+			// Nothing to choose between, so the container's geometry is not needed.
+			return frames[0];
+		}
+		return findBestContainingElement(await this.getContainerRect(), frames);
+	}
+
+	/**
+	 * Get the rectangle of the container (side bar, panel, ...) that hosts the webview.
+	 * A reference that went stale, e.g. because the page object was created before
+	 * the view was opened, is located again from its locator instead of failing
+	 * on every poll of switchToFrame.
+	 */
+	private async getContainerRect(): Promise<IRectangle> {
+		try {
+			return await this.getRect();
+		} catch (e) {
+			if (!(e instanceof error.StaleElementReferenceError || e instanceof error.NoSuchElementError) || !this.canAutoRecover()) {
+				throw e;
+			}
+			let fresh: this;
+			try {
+				fresh = await this.reinitialize();
+			} catch {
+				// The container is not back in the DOM yet: let switchToFrame poll again.
+				throw e;
+			}
+			return await fresh.getRect();
+		}
 	}
 }
 
