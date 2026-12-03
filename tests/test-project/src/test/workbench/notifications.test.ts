@@ -102,7 +102,7 @@ describe('NotificationsCenter', () => {
 						return await item.getTitle();
 					}),
 				),
-			).deep.equals(['Yes', 'No']);
+			).deep.equals(['Yes', "Don't Show Again"]);
 		});
 
 		it('getSource returns title of origin', async function () {
@@ -120,7 +120,7 @@ describe('NotificationsCenter', () => {
 		it('takeAction works', async function () {
 			this.timeout(8000);
 			const driver = notification.getDriver();
-			await notification.takeAction('Yes');
+			await notification.takeAction("Don't Show Again");
 			await driver.wait(until.stalenessOf(notification));
 		});
 

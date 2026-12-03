@@ -15,7 +15,7 @@
  * limitations under the License.
  */
 
-import { By, LocatorDiff } from '@redhat-developer/page-objects';
+import { By, LocatorDiff, xpathLiteral } from '@redhat-developer/page-objects';
 
 export const diff: LocatorDiff = {
 	locators: {
@@ -23,7 +23,7 @@ export const diff: LocatorDiff = {
 			notificationContainer: By.className('notifications-list-container'),
 		},
 		ViewTitlePart: {
-			actionConstructor: (title: string) => By.xpath(`.//a[@aria-label='${title}']`),
+			actionConstructor: (title: string) => By.xpath(`.//a[@aria-label=${xpathLiteral(title)}]`),
 		},
 	},
 };

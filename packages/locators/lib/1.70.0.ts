@@ -15,23 +15,23 @@
  * limitations under the License.
  */
 
-import { By, LocatorDiff } from '@redhat-developer/page-objects';
+import { By, LocatorDiff, xpathLiteral } from '@redhat-developer/page-objects';
 
 export const diff: LocatorDiff = {
 	locators: {
 		BottomBarPanel: {
-			action: (label: string) => By.xpath(`.//li[starts-with(@title, '${label}')]`),
+			action: (label: string) => By.xpath(`.//li[starts-with(@title, ${xpathLiteral(label)})]`),
 		},
 		ViewSection: {
 			buttonLabel: 'aria-label',
 		},
 		ViewTitlePart: {
 			action: By.className(`action-label`),
-			actionConstructor: (title: string) => By.xpath(`.//a[@title='${title}']`),
+			actionConstructor: (title: string) => By.xpath(`.//a[@title=${xpathLiteral(title)}]`),
 		},
 		ScmView: {
 			action: By.className('action-item menu-entry'),
-			actionConstructor: (title: string) => By.xpath(`.//li[@title='${title}']`),
+			actionConstructor: (title: string) => By.xpath(`.//li[@title=${xpathLiteral(title)}]`),
 		},
 		EditorView: {
 			attribute: 'aria-label',

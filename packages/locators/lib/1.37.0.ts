@@ -15,7 +15,7 @@
  * limitations under the License.
  */
 
-import { Locators, ViewSection, fromAttribute, fromText, hasAttribute, hasClass, hasElement, hasNotClass } from '@redhat-developer/page-objects';
+import { Locators, ViewSection, fromAttribute, fromText, hasAttribute, hasClass, hasElement, hasNotClass, xpathLiteral } from '@redhat-developer/page-objects';
 import { By, WebElement } from 'selenium-webdriver';
 
 const abstractElement = {
@@ -54,15 +54,15 @@ const bottomBar = {
 		restore: 'Restore Panel Size',
 		close: 'Close Panel',
 		tabContainer: By.className('panel-switcher-container'),
-		tab: (title: string) => By.xpath(`.//li[starts-with(@title, '${title}')]`),
+		tab: (title: string) => By.xpath(`.//li[starts-with(@title, ${xpathLiteral(title)})]`),
 		actions: By.className('title-actions'),
 		globalActions: By.className('title-actions'),
-		action: (label: string) => By.xpath(`.//a[starts-with(@title, '${label}')]`),
+		action: (label: string) => By.xpath(`.//a[starts-with(@title, ${xpathLiteral(label)})]`),
 		closeAction: By.className('codicon-panel-close'),
-		openTabElement: (title: string) => By.xpath(`.//a[starts-with(@aria-label, '${title}')]`),
+		openTabElement: (title: string) => By.xpath(`.//a[starts-with(@aria-label, ${xpathLiteral(title)})]`),
 	},
 	BottomBarViews: {
-		actionsContainer: (label: string) => By.xpath(`.//ul[@aria-label='${label}']`),
+		actionsContainer: (label: string) => By.xpath(`.//ul[@aria-label=${xpathLiteral(label)}]`),
 		channelOption: By.css('option'),
 		channelCombo: By.css('select'),
 		channelText: By.className('option-text'),
@@ -99,7 +99,7 @@ const bottomBar = {
 	OutputView: {
 		constructor: By.id('workbench.panel.output'),
 		actionsLabel: 'Output actions',
-		optionByName: (name: string) => By.xpath(`.//option[@value='${name}']`),
+		optionByName: (name: string) => By.xpath(`.//option[@value=${xpathLiteral(name)}]`),
 		currentChannelAttribute: 'title',
 	},
 	WebviewView: {
@@ -155,7 +155,7 @@ const editor = {
 		shadowRootHost: By.className('shadow-root-host'),
 		monacoMenuContainer: By.className('monaco-menu-container'),
 		glyphMarginWidget: By.className('glyph-margin-widgets'),
-		lineElement: (styleTopAttr: string) => By.xpath(`.//div[contains(@style, "${styleTopAttr}")]`),
+		lineElement: (styleTopAttr: string) => By.xpath(`.//div[contains(@style, ${xpathLiteral(styleTopAttr)})]`),
 		contentWidgets: By.className('contentWidgets'),
 		contentWidgetsElements: By.xpath(`.//span[contains(@widgetid, 'codelens.widget')]/a[@id]`),
 		elementLevelBack: By.xpath('./..'),
@@ -167,8 +167,8 @@ const editor = {
 		matchCount: By.className('matchesCount'),
 		input: By.css('textarea'),
 		content: By.className('mirror'),
-		button: (title: string) => By.xpath(`.//div[@role='button' and starts-with(@title, "${title}")]`),
-		checkbox: (title: string) => By.xpath(`.//div[@role='checkbox' and starts-with(@title, "${title}")]`),
+		button: (title: string) => By.xpath(`.//div[@role='button' and starts-with(@title, ${xpathLiteral(title)})]`),
+		checkbox: (title: string) => By.xpath(`.//div[@role='checkbox' and starts-with(@title, ${xpathLiteral(title)})]`),
 		nextMatch: 'Next match',
 		previousMatch: 'Previous match',
 		closePart: 'find',
@@ -189,9 +189,9 @@ const editor = {
 		header: By.className('settings-header'),
 		tabs: By.className('settings-tabs-widget'),
 		actions: By.className('actions-container'),
-		action: (label: string) => By.xpath(`.//a[@title='${label}']`),
+		action: (label: string) => By.xpath(`.//a[@title=${xpathLiteral(label)}]`),
 		settingConstructor: (title: string, category: string) =>
-			By.xpath(`.//div[@class='monaco-tl-row' and .//span/text()='${title}' and .//span/text()='${category}: ']`),
+			By.xpath(`.//div[@class='monaco-tl-row' and .//span/text()=${xpathLiteral(title)} and .//span/text()=${xpathLiteral(category + ': ')}]`),
 		settingDescription: By.className('setting-item-description'),
 		settingLabel: By.className('setting-item-label'),
 		settingCategory: By.className('setting-item-category'),
@@ -209,9 +209,9 @@ const editor = {
 		arrayRowValue: By.className('setting-list-value'),
 		arrayNewRow: By.className('setting-list-new-row'),
 		arrayEditRow: By.className('setting-list-edit-row'),
-		arrayBtnConstructor: (label: string) => By.xpath(`.//a[contains(@role, 'button') and @aria-label='${label}']`),
+		arrayBtnConstructor: (label: string) => By.xpath(`.//a[contains(@role, 'button') and @aria-label=${xpathLiteral(label)}]`),
 		arraySettingItem: {
-			btnConstructor: (label: string) => By.xpath(`.//a[contains(@role, 'button') and text()='${label}']`),
+			btnConstructor: (label: string) => By.xpath(`.//a[contains(@role, 'button') and text()=${xpathLiteral(label)}]`),
 		},
 		button: By.className('monaco-button'),
 	},
@@ -233,7 +233,7 @@ const editor = {
 		navbar: By.className('navbar'),
 		tab: By.className('action-label'),
 		activeTab: By.xpath(`.//a[starts-with(@class, 'action-label checked')]`),
-		specificTab: (tabname: string) => By.xpath(`.//a[starts-with(@class, 'action-label') and text()='${tabname}']`),
+		specificTab: (tabname: string) => By.xpath(`.//a[starts-with(@class, 'action-label') and text()=${xpathLiteral(tabname)}]`),
 	},
 	ExtensionEditorDetailsSection: {
 		categoriesContainer: By.className('categories'),
@@ -255,7 +255,7 @@ const menu = {
 	ContextMenu: {
 		contextView: By.className('context-view'),
 		constructor: By.className('monaco-menu-container'),
-		itemConstructor: (label: string) => By.xpath(`.//li[a/span/@aria-label="${label}"]`),
+		itemConstructor: (label: string) => By.xpath(`.//li[a/span/@aria-label=${xpathLiteral(label)}]`),
 		itemElement: By.className('action-item'),
 		itemLabel: By.className('action-label'),
 		itemText: 'aria-label',
@@ -265,7 +265,7 @@ const menu = {
 	},
 	TitleBar: {
 		constructor: By.id('workbench.parts.titlebar'),
-		itemConstructor: (label: string) => By.xpath(`.//div[@aria-label="${label}"]`),
+		itemConstructor: (label: string) => By.xpath(`.//div[@aria-label=${xpathLiteral(label)}]`),
 		itemElement: By.className('menubar-menu-button'),
 		itemLabel: 'aria-label',
 		title: By.className('window-title'),
@@ -288,7 +288,7 @@ const sideBar = {
 		title: By.css('h2'),
 		action: By.className(`action-label`),
 		actionLabel: 'title',
-		actionConstructor: (title: string) => By.xpath(`.//a[@title='${title}']`),
+		actionConstructor: (title: string) => By.xpath(`.//a[@title=${xpathLiteral(title)}]`),
 	},
 	ViewContent: {
 		constructor: By.className('content'),
@@ -304,7 +304,7 @@ const sideBar = {
 		headerExpanded: 'aria-expanded',
 		headerCollapseExpandButton: By.className('twisty-container'),
 		actions: By.className('actions'),
-		actionConstructor: (label: string) => By.xpath(`.//a[contains(@class, 'action-label') and @role='button' and @title='${label}']`),
+		actionConstructor: (label: string) => By.xpath(`.//a[contains(@class, 'action-label') and @role='button' and @title=${xpathLiteral(label)}]`),
 		button: By.xpath(`.//a[@role='button']`),
 		buttonLabel: 'title',
 		level: 'aria-level',
@@ -323,7 +323,7 @@ const sideBar = {
 		itemRow: By.className('monaco-list-row'),
 		itemLabel: 'aria-label',
 		rowContainer: By.className('monaco-list'),
-		rowWithLabel: (label: string) => By.xpath(`.//div[@role='treeitem' and @aria-label='${label}']`),
+		rowWithLabel: (label: string) => By.xpath(`.//div[@role='treeitem' and @aria-label=${xpathLiteral(label)}]`),
 		lastRow: By.xpath(`.//div[@data-last-element='true']`),
 		type: {
 			default: hasElement((locators: Locators) => locators.ViewContent.defaultView),
@@ -333,7 +333,7 @@ const sideBar = {
 		},
 	},
 	DefaultTreeItem: {
-		ctor: (label: string) => By.xpath(`.//div[@role='treeitem' and @aria-label='${label}']`),
+		ctor: (label: string) => By.xpath(`.//div[@role='treeitem' and @aria-label=${xpathLiteral(label)}]`),
 		twistie: By.className('monaco-tl-twistie'),
 		tooltip: By.className('explorer-item'),
 		labelAttribute: 'title',
@@ -342,10 +342,10 @@ const sideBar = {
 		itemRow: By.className('monaco-list-row'),
 		itemLabel: By.className('monaco-highlighted-label'),
 		rowContainer: By.className('monaco-list'),
-		rowWithLabel: (label: string) => By.xpath(`.//span[text()='${label}']`),
+		rowWithLabel: (label: string) => By.xpath(`.//span[text()=${xpathLiteral(label)}]`),
 	},
 	CustomTreeItem: {
-		constructor: (label: string) => By.xpath(`.//div[@role='treeitem' and .//span[text()='${label}']]`),
+		constructor: (label: string) => By.xpath(`.//div[@role='treeitem' and .//span[text()=${xpathLiteral(label)}]]`),
 		tooltipAttribute: 'aria-label',
 		tooltipElement: By.className('custom-view-tree-node-item-resourceLabel'),
 		expandedAttr: 'aria-expanded',
@@ -434,7 +434,7 @@ const sideBar = {
 		providerTitle: By.className('title'),
 		providerType: By.className('type'),
 		action: By.className('action-label'),
-		actionConstructor: (title: string) => By.xpath(`.//a[@title='${title}']`),
+		actionConstructor: (title: string) => By.xpath(`.//a[@title=${xpathLiteral(title)}]`),
 		actionLabel: 'title',
 		inputField: By.css('textarea'),
 		changeItem: By.xpath(`.//div[@role='treeitem']`),
@@ -462,7 +462,7 @@ const sideBar = {
 		launchSelect: By.css('select'),
 		launchSelectAttribute: 'title',
 		launchOption: By.css('option'),
-		optionByName: (name: string) => By.xpath(`.//option[@value='${name}']`),
+		optionByName: (name: string) => By.xpath(`.//option[@value=${xpathLiteral(name)}]`),
 		startButton: By.className('codicon-debug-start'),
 	},
 };
@@ -501,10 +501,10 @@ const workbench = {
 		actionLabel: {
 			value: fromAttribute('title'),
 		},
-		standalone: (id: string) => By.xpath(`.//div[contains(@class, 'monaco-list-row') and @id='${id}']`),
+		standalone: (id: string) => By.xpath(`.//div[contains(@class, 'monaco-list-row') and @id=${xpathLiteral(id)}]`),
 		standaloneContainer: By.className('notifications-toasts'),
 		center: (index: number) => By.xpath(`.//div[contains(@class, 'monaco-list-row') and @data-index='${index}']`),
-		buttonConstructor: (title: string) => By.xpath(`.//a[@role='button' and @title='${title}']`),
+		buttonConstructor: (title: string) => By.xpath(`.//a[@role='button' and @title=${xpathLiteral(title)}]`),
 	},
 	NotificationsCenter: {
 		constructor: By.className('notifications-center'),

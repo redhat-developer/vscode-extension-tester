@@ -15,7 +15,7 @@
  * limitations under the License.
  */
 
-import { By, LocatorDiff } from '@redhat-developer/page-objects';
+import { By, LocatorDiff, xpathLiteral } from '@redhat-developer/page-objects';
 
 export const diff: LocatorDiff = {
 	locators: {
@@ -23,7 +23,8 @@ export const diff: LocatorDiff = {
 			launchSelectAttribute: 'title',
 			launchSelect: By.className('monaco-select-box'),
 			launchOption: By.xpath(`.//div[contains(@class,'monaco-list-row') and @role='menuitemcheckbox' and @title]`),
-			optionByName: (name: string) => By.xpath(`.//div[contains(@class,'monaco-list-row') and @role='menuitemcheckbox' and @title='${name}']`),
+			optionByName: (name: string) =>
+				By.xpath(`.//div[contains(@class,'monaco-list-row') and @role='menuitemcheckbox' and @title=${xpathLiteral(name)}]`),
 		},
 	},
 };
