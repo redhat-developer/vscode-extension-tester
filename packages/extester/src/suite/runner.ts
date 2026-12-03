@@ -19,11 +19,11 @@ import * as fs from 'fs-extra';
 import { globSync } from 'glob';
 import * as yaml from 'js-yaml';
 import Mocha from 'mocha';
-import * as os from 'node:os';
 import * as path from 'node:path';
 import sanitize from 'sanitize-filename';
 import { logging } from 'selenium-webdriver';
 import { VSBrowser } from '../browser';
+import { CodeShortcut, createCodeShortcut } from '../util/codeShortcut';
 import { CodeUtil, CustomPageObjectsOptions, ReleaseQuality, SeedFilesOptions } from '../util/codeUtil';
 import { Coverage } from '../util/coverage';
 import { registerTypeScript } from '../util/typescript';
@@ -237,7 +237,6 @@ export class VSRunner {
 	private readonly customPageObjects?: CustomPageObjectsOptions;
 	private readonly locale: string | undefined;
 	private readonly seedFiles?: SeedFilesOptions;
-	private readonly tmpLink = path.join(os.tmpdir(), 'extest-code');
 
 	constructor(
 		bin: string,
@@ -285,6 +284,7 @@ export class VSRunner {
 				this.seedFiles,
 			);
 			let coverage: Coverage | undefined;
+			let shortcut: CodeShortcut | undefined;
 
 			testFiles.forEach((file) => mocha.addFile(file));
 
@@ -310,7 +310,11 @@ export class VSRunner {
 					}
 
 					const start = Date.now();
-					const binPath = process.platform === 'darwin' ? await self.createShortcut(code.getCodeFolder(), self.tmpLink) : self.chromeBin;
+					let binPath = self.chromeBin;
+					if (process.platform === 'darwin') {
+						shortcut = await createCodeShortcut(code.getCodeFolder(), self.chromeBin);
+						binPath = shortcut.binPath;
+					}
 
 					// resources are passed to the launch itself: opening them with a
 					// second-instance CLI call during startup triggers webview resource
@@ -333,15 +337,7 @@ export class VSRunner {
 						console.error('Error shutting down browser:', err);
 					}
 
-					if (process.platform === 'darwin') {
-						try {
-							if (await fs.pathExists(self.tmpLink)) {
-								fs.unlinkSync(self.tmpLink);
-							}
-						} catch (err) {
-							console.error('Error removing macOS symlink:', err);
-						}
-					}
+					await shortcut?.dispose();
 
 					if (code.coverageEnabled) {
 						try {
@@ -378,28 +374,6 @@ export class VSRunner {
 				resolve(process.exitCode);
 			});
 		}).finally(() => unregister?.());
-	}
-
-	private async createShortcut(src: string, dest: string): Promise<string> {
-		try {
-			await fs.ensureSymlink(src, dest, 'dir');
-		} catch (err) {
-			return this.chromeBin;
-		}
-
-		const dir = path.parse(src);
-		const segments = this.chromeBin.split(path.sep);
-		const newSegments = dest.split(path.sep);
-
-		let found = false;
-		for (const segment of segments) {
-			if (!found) {
-				found = segment === dir.base;
-			} else {
-				newSegments.push(segment);
-			}
-		}
-		return path.join(dir.root, ...newSegments);
 	}
 
 	private loadConfig(config?: string): Mocha.MochaOptions {
