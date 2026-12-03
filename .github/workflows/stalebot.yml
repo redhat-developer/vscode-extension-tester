@@ -4,6 +4,7 @@ name: 🗄️ Close Stale Issues and PRs
 on:
   schedule:
     - cron: "30 1 * * *"
+  workflow_dispatch:
 
 permissions:
   issues: write
@@ -17,16 +18,24 @@ jobs:
       - name: 🗄️ Close Inactive
         uses: actions/stale@v11
         with:
-          days-before-stale: 60
-          days-before-close: 7
-          stale-issue-message: "This issue is stale because it has been open 60 days with no activity. Remove stale label or comment or this will be closed in 7 days."
-          stale-pr-message: "This PR is stale because it has been open 60 days with no activity. Remove stale label or comment or this will be closed in 7 days."
-          close-issue-message: "This issue was closed because it has been stale for 7 days with no activity."
-          close-pr-message: "This PR was closed because it has been stale for 7 days with no activity."
-          exempt-issue-milestones: "BACKLOG,NEXT"
-          exempt-all-assignees: true
+          # Issues: only those waiting on the reporter
+          any-of-issue-labels: "waiting-for-response"
+          days-before-issue-stale: 30
+          days-before-issue-close: 14
           stale-issue-label: "no-issue-activity"
+          labels-to-remove-when-unstale: "waiting-for-response"
+          close-issue-reason: "not_planned"
+          stale-issue-message: "This issue is waiting for more information from the reporter and has had no activity for 30 days. Please reply with the requested details, or it will be closed in 14 days. A reply reopens the conversation."
+          close-issue-message: "Closing because the requested information was not provided. Comment with the details and we will reopen it."
+
+          # PRs
+          days-before-pr-stale: 90
+          days-before-pr-close: 14
           stale-pr-label: "no-pr-activity"
-          exempt-issue-labels: "enhancement,question,help-wanted,do-not-stale"
-          exempt-pr-labels: "help-wanted,prio,do-not-stale"
+          exempt-pr-labels: "help-wanted,prio,do-not-stale,ready-for-review"
           exempt-draft-pr: true
+          stale-pr-message: "This PR has had no activity for 90 days. Push an update or comment, or it will be closed in 14 days."
+          close-pr-message: "Closed after 14 days without activity. Feel free to reopen when you pick it up again."
+
+          exempt-all-assignees: true
+          exempt-milestones: "BACKLOG,NEXT"
