@@ -30,26 +30,31 @@ export interface CodeShortcut {
 }
 
 const PREFIX = 'extest-code-';
+const OWNER = new RegExp(`^${PREFIX}(\\d+)-`);
 
 /**
  * Links the VS Code folder from a new, private temporary folder and returns the binary path through that link.
  *
- * Every run gets its own folder (`$TMPDIR/extest-code-XXXXXX/code`), so a leftover file or directory, or
+ * Every run gets its own folder (`$TMPDIR/extest-code-<pid>-XXXXXX/code`), so a leftover file or directory, or
  * a concurrent run, can no longer make the link fail or make teardown delete something it did not create
- * (#2006). If the link cannot be made, the original binary is used and nothing is left behind.
+ * (#2006). If the link cannot be made, the original binary is used and nothing is left behind. Folders left
+ * by runs that ended without a teardown (Ctrl+C, a cancelled CI job) are removed once their process is gone.
  *
  * @param codeFolder the folder VS Code was unpacked to
  * @param bin the VS Code binary inside that folder
+ * @param tmpRoot the folder to create the link in, the system temporary folder by default
  */
-export async function createCodeShortcut(codeFolder: string, bin: string): Promise<CodeShortcut> {
+export async function createCodeShortcut(codeFolder: string, bin: string, tmpRoot: string = os.tmpdir()): Promise<CodeShortcut> {
 	const relative = path.relative(codeFolder, bin);
-	if (!relative || relative.startsWith('..') || path.isAbsolute(relative)) {
+	if (!relative || relative === '..' || relative.startsWith(`..${path.sep}`) || path.isAbsolute(relative)) {
 		return { binPath: bin, dispose: () => Promise.resolve() };
 	}
 
+	await removeStaleShortcuts(tmpRoot);
+
 	let dir: string;
 	try {
-		dir = await fs.mkdtemp(path.join(os.tmpdir(), PREFIX));
+		dir = await fs.mkdtemp(path.join(tmpRoot, `${PREFIX}${process.pid}-`));
 	} catch (err) {
 		return noShortcut(bin, err);
 	}
@@ -67,6 +72,35 @@ export async function createCodeShortcut(codeFolder: string, bin: string): Promi
 function noShortcut(bin: string, err: unknown): CodeShortcut {
 	console.warn(`Could not create a temporary link to VS Code, launching ${bin} directly: ${errorMessage(err)}`);
 	return { binPath: bin, dispose: () => Promise.resolve() };
+}
+
+/**
+ * Removes the link folders of runs whose process no longer exists. A folder of a live run, this one or another,
+ * is left alone; the pid only ever decides to keep a folder, so a reused pid can delay a cleanup but never break a run.
+ */
+async function removeStaleShortcuts(tmpRoot: string): Promise<void> {
+	let entries: string[];
+	try {
+		entries = await fs.readdir(tmpRoot);
+	} catch {
+		return;
+	}
+	for (const entry of entries) {
+		const pid = Number(OWNER.exec(entry)?.[1]);
+		if (pid && pid !== process.pid && !isRunning(pid)) {
+			await removeShortcut(path.join(tmpRoot, entry));
+		}
+	}
+}
+
+function isRunning(pid: number): boolean {
+	try {
+		process.kill(pid, 0);
+		return true;
+	} catch (err) {
+		// EPERM: the process exists but belongs to another user
+		return (err as NodeJS.ErrnoException).code === 'EPERM';
+	}
 }
 
 async function removeShortcut(dir: string): Promise<void> {
