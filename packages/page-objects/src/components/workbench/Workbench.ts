@@ -178,7 +178,8 @@ export class Workbench extends AbstractElement {
 				return;
 			}
 		}
-		await this.getDriver().actions().keyDown(Workbench.ctlKey).keyDown(Key.SHIFT).sendKeys('p').perform();
+		// release the modifiers, keys left down stay held for later input and turn clicks and typing into shortcuts
+		await this.getDriver().actions().keyDown(Workbench.ctlKey).keyDown(Key.SHIFT).sendKeys('p').keyUp(Key.SHIFT).keyUp(Workbench.ctlKey).perform();
 	}
 
 	/**
