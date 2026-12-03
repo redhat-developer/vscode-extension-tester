@@ -55,6 +55,8 @@ The latest LTS release is the recommended and fully supported choice; newer non-
 
 ExTester CI runs on all three platforms. Some VS Code UI behaves differently per platform (for example the title bar and context menus on macOS) — check [Known Issues](https://github.com/redhat-developer/vscode-extension-tester/blob/main/KNOWN_ISSUES.md) for the current list of platform caveats before filing a bug.
 
+Chrome for Testing publishes Linux ChromeDriver builds for x64 only. On ARM Linux (`arm64`, and 32-bit `armv7l`) ExTester therefore downloads the ChromeDriver that [Electron publishes](https://github.com/electron/electron/releases) for the exact Electron release bundled with the VS Code under test, so `get-chromedriver` and `setup-tests` work there without extra configuration. CI does not run on ARM Linux, so that platform is best-effort.
+
 ## ExTester releases
 
 Only the **latest released version** of ExTester is actively maintained — fixes and new VS Code support land in new releases, not in backports. If you are pinned to an older ExTester, the VS Code versions it was tested against are recorded in that release's `supportedVersions` field on npm.

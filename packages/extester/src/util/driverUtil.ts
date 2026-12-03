@@ -24,6 +24,18 @@ import { Download } from './download';
 import { DEFAULT_STORAGE_FOLDER } from '../extester';
 
 /**
+ * Where a ChromeDriver archive comes from and where it unpacks to
+ */
+interface DriverSource {
+	/** Chromium version the driver reports, used for cache checks */
+	version: string;
+	/** human readable name for log output */
+	label: string;
+	url: string;
+	unpackFolder: string;
+}
+
+/**
  * Handles version checks and download of ChromeDriver
  */
 export class DriverUtil {
@@ -56,7 +68,39 @@ export class DriverUtil {
 		// rebuilt from its parsed numeric components before it flows into URLs,
 		// filesystem paths, process arguments or log output.
 		version = DriverUtil.sanitizeVersion(version);
-		const url = this.getChromeDriverURL(version);
+		return await this.installDriver(
+			{ version, label: `ChromeDriver ${version}`, url: this.getChromeDriverURL(version), unpackFolder: this.downloadFolder },
+			noCache,
+		);
+	}
+
+	/**
+	 * Download the ChromeDriver that Electron publishes alongside a given
+	 * Electron release. Used on platforms where Chrome for Testing has no
+	 * ChromeDriver build (Linux arm64 and armv7l): Electron's driver is built
+	 * from the same Chromium that VS Code runs, so it always matches.
+	 * @param electronVersion Electron version bundled with VS Code
+	 * @param chromiumVersion Chromium version of that Electron, which the driver reports
+	 */
+	async downloadElectronChromeDriver(electronVersion: string, chromiumVersion: string, noCache: boolean = false): Promise<string> {
+		const arch = DriverUtil.getElectronChromeDriverArch();
+		if (!arch) {
+			throw new Error(`Electron does not publish a ChromeDriver for ${process.platform}-${process.arch} that ExTester can use`);
+		}
+		const electron = DriverUtil.sanitizeVersion(electronVersion);
+		const version = DriverUtil.sanitizeVersion(chromiumVersion);
+		const url = `https://github.com/electron/electron/releases/download/v${electron}/chromedriver-v${electron}-linux-${arch}.zip`;
+		// Electron's archive is flat, so unpack it into the folder the Chrome for
+		// Testing archive would have created and every lookup stays the same.
+		const unpackFolder = path.dirname(this.getChromeDriverBinaryPath());
+		const binary = await this.installDriver({ version, label: `ChromeDriver ${version} (Electron ${electron})`, url, unpackFolder }, noCache);
+		// The archive also carries ~75 MB of debug symbols nobody needs
+		await fs.remove(path.join(unpackFolder, 'chromedriver.debug'));
+		return binary;
+	}
+
+	private async installDriver(source: DriverSource, noCache: boolean): Promise<string> {
+		const { version, label, url, unpackFolder } = source;
 		const driverBinary = this.getChromeDriverBinaryPath();
 
 		if (!noCache && fs.existsSync(driverBinary)) {
@@ -67,7 +111,7 @@ export class DriverUtil {
 				// ignore and download
 			}
 			if (localVersion.startsWith(version)) {
-				console.log(`ChromeDriver ${version} exists in local cache, skipping download`);
+				console.log(`${label} exists in local cache, skipping download`);
 				return driverBinary;
 			}
 		}
@@ -75,18 +119,18 @@ export class DriverUtil {
 		fs.mkdirpSync(this.downloadFolder);
 		const fileName = path.join(this.downloadFolder, noCache ? `${path.basename(url)}` : `${version}-${path.basename(url)}`);
 		if (!noCache && fs.existsSync(fileName)) {
-			console.log(`ChromeDriver ${version} exists in storage folder, skipping download`);
+			console.log(`${label} exists in storage folder, skipping download`);
 		} else {
-			console.log(`Downloading ChromeDriver ${version}`);
+			console.log(`Downloading ${label}`);
 			await Download.getFile(url, fileName, true);
 		}
 
 		// Only unpack if the binary doesn't exist yet or its version doesn't match
 		if (!fs.existsSync(driverBinary) || !(await this.isLocalVersionMatch(version))) {
-			console.log(`Unpacking ChromeDriver ${version} into ${this.downloadFolder}`);
-			await Unpack.unpack(fileName, this.downloadFolder);
+			console.log(`Unpacking ${label} into ${unpackFolder}`);
+			await Unpack.unpack(fileName, unpackFolder);
 		} else {
-			console.log(`ChromeDriver ${version} binary already present, skipping unpack`);
+			console.log(`${label} binary already present, skipping unpack`);
 		}
 
 		if (process.platform !== 'win32') {
@@ -171,18 +215,40 @@ export class DriverUtil {
 		return driverLevel;
 	}
 
-	static getChromeDriverPlatform(): string | undefined {
-		switch (process.platform) {
+	static getChromeDriverPlatform(platform: NodeJS.Platform = process.platform, arch: string = process.arch): string | undefined {
+		switch (platform) {
 			case 'darwin':
-				return `mac-${process.arch}`;
+				return `mac-${arch}`;
 			case 'win32':
-				return process.arch === 'x64' ? 'win64' : 'win32';
-			case 'linux':
-				return 'linux64';
+				return arch === 'x64' ? 'win64' : 'win32';
+			case 'linux': {
+				const electronArch = DriverUtil.getElectronChromeDriverArch(platform, arch);
+				return electronArch ? `linux-${electronArch}` : 'linux64';
+			}
 			default:
 				break;
 		}
 		return undefined;
+	}
+
+	/**
+	 * Chrome for Testing publishes Linux ChromeDriver builds for x64 only, so
+	 * on ARM Linux the driver has to come from Electron's releases instead.
+	 * Returns Electron's name for the architecture when that is the case,
+	 * undefined where Chrome for Testing has a usable build.
+	 */
+	static getElectronChromeDriverArch(platform: NodeJS.Platform = process.platform, arch: string = process.arch): string | undefined {
+		if (platform !== 'linux') {
+			return undefined;
+		}
+		switch (arch) {
+			case 'arm64':
+				return 'arm64';
+			case 'arm':
+				return 'armv7l';
+			default:
+				return undefined;
+		}
 	}
 
 	private getChromeDriverURL(version: string): string {

@@ -228,7 +228,14 @@ export class ExTester {
 	 * @param noCache whether to skip using cached version
 	 */
 	async downloadChromeDriver(vscodeVersion: string = 'latest', noCache: boolean = false): Promise<string> {
-		const chromiumVersion = await this.code.getChromiumVersion(loadCodeVersion(vscodeVersion));
+		const codeVersion = loadCodeVersion(vscodeVersion);
+		const chromiumVersion = await this.code.getChromiumVersion(codeVersion);
+		// Chrome for Testing has no Linux ARM ChromeDriver: use the one Electron
+		// publishes for the exact Electron release VS Code bundles (#2180)
+		if (DriverUtil.getElectronChromeDriverArch()) {
+			const electronVersion = await this.code.getElectronVersion(codeVersion);
+			return await this.chrome.downloadElectronChromeDriver(electronVersion, chromiumVersion, noCache);
+		}
 		return await this.chrome.downloadChromeDriverForChromiumVersion(chromiumVersion, noCache);
 	}
 
