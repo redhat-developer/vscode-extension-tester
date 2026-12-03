@@ -115,11 +115,19 @@ describe('Output View/Text Views', function () {
 		before(async function () {
 			this.timeout(20_000);
 			const wait = getWaitHelper();
-			// Ensure bottom bar is open before switching to terminal
+			// Reopen the bottom bar so that the terminal is first typed into right after the shortcut that opens the panel
+			await panel.toggle(false);
 			await panel.toggle(true);
 			terminal = await panel.openTerminalView();
 			// Wait for terminal to stabilize
 			await wait.forStable(terminal, { timeout: 5000 });
+		});
+
+		it('executeCommand works as the first input of the terminal', async function () {
+			this.timeout(15_000);
+			const marker = 'extesterfirstinput';
+			await terminal.executeCommand(`echo ${marker}`, 5000);
+			expect(await terminal.getText()).to.have.string(marker);
 		});
 
 		it('getText returns all current text', async function () {

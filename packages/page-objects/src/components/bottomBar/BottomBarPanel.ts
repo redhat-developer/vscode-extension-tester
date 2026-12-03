@@ -43,7 +43,8 @@ export class BottomBarPanel extends AbstractElement {
 		if ((open && height === 0) || (!open && height > 0)) {
 			if (open) {
 				await this.getDriver().actions().clear();
-				await this.getDriver().actions().keyDown(BottomBarPanel.ctlKey).sendKeys('j').perform();
+				// release the modifier, a key left down stays held for later input and turns typing into shortcuts
+				await this.getDriver().actions().keyDown(BottomBarPanel.ctlKey).sendKeys('j').keyUp(BottomBarPanel.ctlKey).perform();
 				await this.wait();
 			} else {
 				await this.closePanel();
