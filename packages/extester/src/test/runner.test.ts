@@ -21,7 +21,7 @@ import * as os from 'os';
 import Mocha from 'mocha';
 import * as path from 'path';
 import { VSBrowser } from '../browser';
-import { exitCode, GlobalFixture, installGlobalFixtures, screenshotsReport, VSRunner } from '../suite/runner';
+import { exitCode, expandTestFiles, GlobalFixture, installGlobalFixtures, screenshotsReport, VSRunner } from '../suite/runner';
 import { ReleaseQuality } from '../util/codeUtil';
 
 /**
@@ -106,6 +106,37 @@ describe('VSRunner mocha config loading (YAML)', () => {
 	it('still rejects malformed YAML when the config was passed explicitly', () => {
 		const file = mocharc('timeout: [unclosed\n');
 		assert.throws(() => loadMochaConfig(file), /Failed to parse mocha configuration/);
+	});
+});
+
+describe('expandTestFiles', () => {
+	let dir: string;
+
+	beforeEach(() => {
+		dir = fs.mkdtempSync(path.join(os.tmpdir(), 'extester-expand-'));
+		// created out of alphabetical order on purpose
+		for (const file of ['z.test.js', 'b/y.test.js', 'a.test.js', 'b/c.test.js', 'order-2.test.js', 'order-1.test.js']) {
+			fs.mkdirSync(path.dirname(path.join(dir, file)), { recursive: true });
+			fs.writeFileSync(path.join(dir, file), '');
+		}
+	});
+
+	afterEach(() => {
+		fs.rmSync(dir, { recursive: true, force: true });
+	});
+
+	/** glob patterns take forward slashes; results are made relative with forward slashes for the assertions */
+	function expand(...patterns: string[]): string[] {
+		const base = dir.split(path.sep).join('/');
+		return [...expandTestFiles(patterns.map((p) => `${base}/${p}`))].map((file) => path.relative(dir, file).split(path.sep).join('/'));
+	}
+
+	it('loads the files of a pattern in alphabetical order', () => {
+		assert.deepStrictEqual(expand('**/*.test.js'), ['a.test.js', 'b/c.test.js', 'b/y.test.js', 'order-1.test.js', 'order-2.test.js', 'z.test.js']);
+	});
+
+	it('keeps the order of the patterns and loads each file once', () => {
+		assert.deepStrictEqual(expand('order-2.test.js', 'order-1.test.js', '*.test.js'), ['order-2.test.js', 'order-1.test.js', 'a.test.js', 'z.test.js']);
 	});
 });
 
