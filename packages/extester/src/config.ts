@@ -31,7 +31,7 @@ export interface ExTesterSetupConfig {
 	type?: 'stable' | 'insider';
 	/** Folder used for all test resources (VS Code binary, ChromeDriver, logs). Defaults to `$TEST_RESOURCES` or `$TMPDIR/test-resources`. */
 	storage?: string;
-	/** VS Code extensions directory override. */
+	/** VS Code extensions directory override. Defaults to `$EXTENSIONS_FOLDER`. */
 	extensionsDir?: string;
 	/** vsce packaging options forwarded directly to `vsce.createVSIX()`. */
 	packageOptions?: IPackageOptions;
@@ -56,7 +56,7 @@ export interface ExTesterRunConfig {
 	type?: 'stable' | 'insider';
 	/** Folder used for all test resources. Defaults to `$TEST_RESOURCES` or `$TMPDIR/test-resources`. */
 	storage?: string;
-	/** VS Code extensions directory override. */
+	/** VS Code extensions directory override. Defaults to `$EXTENSIONS_FOLDER`. */
 	extensionsDir?: string;
 	/** Path to a custom VS Code `settings.json` file to use during the test run. */
 	settings?: string;
