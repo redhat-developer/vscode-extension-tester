@@ -85,6 +85,7 @@ const bottomBar = {
 		constructor: By.id('workbench.panel.terminal'),
 		actionsLabel: 'Terminal actions',
 		textArea: By.className('xterm-helper-textarea'),
+		activeTextArea: By.css('.terminal-wrapper.active .xterm-helper-textarea'),
 		killTerminal: By.xpath(`.//a[@title='Kill Terminal']`),
 		newTerminal: By.xpath(`.//a[starts-with(@title,'New Terminal')]`),
 		tabList: By.className('tabs-list'),
@@ -92,6 +93,7 @@ const bottomBar = {
 		selectedRow: By.className('monaco-list-row selected'),
 		row: By.className('monaco-list-row'),
 		newCommand: 'terminal: create new integrated terminal',
+		focusCommand: 'Terminal: Focus Terminal',
 	},
 	DebugConsoleView: {
 		constructor: By.id('workbench.panel.repl'),

@@ -159,5 +159,44 @@ describe('Output View/Text Views', function () {
 			);
 			expect(expectedChannel).contains(await terminal.getCurrentChannel());
 		});
+
+		it('executeCommand works with more than one terminal', async function () {
+			// https://github.com/redhat-developer/vscode-extension-tester/issues/1494
+			// the hidden terminal's input comes first in the DOM
+			this.timeout(30_000);
+			await terminal.newTerminal();
+			await terminal.executeCommand(`echo extester'1494'`, 5000);
+			await waitForTerminalOutput('extester1494');
+		});
+
+		it('executeCommand types into the active split terminal when the terminal has no focus', async function () {
+			this.timeout(30_000);
+			const workbench = new Workbench();
+			await workbench.executeCommand('Terminal: Split Terminal');
+			const activeSplit = await terminal.getCurrentChannel();
+			await workbench.executeCommand('View: Show Explorer');
+			const focused = await VSBrowser.instance.driver.switchTo().activeElement();
+			expect(await focused.getAttribute('class')).not.contains('xterm-helper-textarea');
+			await terminal.executeCommand(`echo extester'split'`, 5000);
+			// typing into another split would make that split the active one
+			expect(await terminal.getCurrentChannel()).equals(activeSplit);
+			await waitForTerminalOutput('extestersplit');
+		});
+
+		/**
+		 * The typed command contains quotes (extester'1494'), so only the command's output contains the joined text.
+		 */
+		async function waitForTerminalOutput(output: string): Promise<void> {
+			await waitFor(
+				async () => {
+					try {
+						return (await terminal.getText()).includes(output);
+					} catch (err) {
+						return false;
+					}
+				},
+				{ timeout: 10000, pollInterval: 500, message: `Terminal output '${output}' did not appear` },
+			);
+		}
 	});
 });

@@ -92,6 +92,7 @@ export interface Locators {
 		constructor: By;
 		actionsLabel: string;
 		textArea: By;
+		activeTextArea: By;
 		killTerminal: By;
 		newTerminal: By;
 		tabList: By;
@@ -99,6 +100,7 @@ export interface Locators {
 		selectedRow: By;
 		row: By;
 		newCommand: string;
+		focusCommand: string;
 	};
 	DebugConsoleView: {
 		constructor: By;
