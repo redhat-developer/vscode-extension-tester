@@ -89,6 +89,10 @@
         "title": "Webview Test Column 4"
       },
       {
+        "command": "extension.webview.retained",
+        "title": "Webview Test Retained"
+      },
+      {
         "command": "extension.notification",
         "title": "Test Notification"
       },

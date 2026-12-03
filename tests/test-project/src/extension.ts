@@ -28,6 +28,12 @@ export function activate(context: vscode.ExtensionContext) {
 		openTestView(col);
 	});
 
+	// Hidden webviews that retain their context stay in the DOM (#1890)
+	const retainedWebViewCommand = vscode.commands.registerCommand('extension.webview.retained', async () => {
+		openTestView(vscode.ViewColumn.One, true);
+	});
+	context.subscriptions.push(retainedWebViewCommand);
+
 	const columns: vscode.ViewColumn[] = [vscode.ViewColumn.Two, vscode.ViewColumn.Three, vscode.ViewColumn.Four];
 	for (const c of columns) {
 		const webViewCmd = vscode.commands.registerCommand(`extension.webview.${c}`, async () => {
@@ -121,9 +127,9 @@ export function deactivate() {}
 let emptyViewNoContent: boolean = true;
 const emitter = new vscode.EventEmitter<undefined>();
 
-function openTestView(viewColumn: vscode.ViewColumn) {
+function openTestView(viewColumn: vscode.ViewColumn, retainContextWhenHidden: boolean = false) {
 	const randomWebViewTitle = 'Test WebView ' + Math.floor(Math.random() * 100);
-	const panel = vscode.window.createWebviewPanel('testView', randomWebViewTitle, viewColumn);
+	const panel = vscode.window.createWebviewPanel('testView', randomWebViewTitle, viewColumn, { retainContextWhenHidden });
 	const disposables: vscode.Disposable[] = [];
 
 	const update = (title: string) => {

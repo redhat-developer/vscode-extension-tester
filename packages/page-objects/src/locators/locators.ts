@@ -648,6 +648,29 @@ export function xpathLiteral(value: string): string {
 	return `concat(${parts.join(separator)})`;
 }
 
+/**
+ * Keep only the elements that are displayed, or all of them when none is.
+ *
+ * VS Code keeps the iframe of a webview created with `retainContextWhenHidden` in the DOM while
+ * the webview is hidden. Its overlay only gets `visibility: hidden` and keeps its last position and
+ * size, so the geometry of a hidden webview is the same as that of the visible one in the same
+ * editor group or view container, and {@link findBestContainingElement} cannot tell them apart.
+ *
+ * When no element is reported as displayed, for example while VS Code is still laying out a view,
+ * every element is returned so that callers fall back to choosing by geometry alone.
+ *
+ * @param elements the candidate elements
+ * @returns the displayed elements, or all elements when none is displayed
+ */
+export async function preferDisplayedElements(elements: WebElement[]): Promise<WebElement[]> {
+	if (elements.length <= 1) {
+		return elements;
+	}
+	const displayed = await Promise.all(elements.map((el) => el.isDisplayed().catch(() => false)));
+	const visible = elements.filter((_, i) => displayed[i]);
+	return visible.length > 0 ? visible : elements;
+}
+
 export async function findBestContainingElement(container: IRectangle, testElements: WebElement[]): Promise<WebElement | undefined> {
 	if (testElements.length === 0) {
 		return undefined;

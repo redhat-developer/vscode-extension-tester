@@ -19,14 +19,16 @@
 import { WebElement } from 'selenium-webdriver';
 import WebviewMixin from '../WebviewMixin';
 import { Editor } from './Editor';
-import { findBestContainingElement } from '../../locators/locators';
+import { findBestContainingElement, preferDisplayedElements } from '../../locators/locators';
 
 /**
  * Page object representing an open editor containing a web view
  */
 class WebViewBase extends Editor {
 	async getViewToSwitchTo(): Promise<WebElement | undefined> {
-		const frames = await this.getDriver().findElements(WebViewBase.locators.WebView.iframe);
+		// Hidden webviews that retain their context stay in the DOM with the same geometry
+		// as the visible one, so drop them before choosing by geometry.
+		const frames = await preferDisplayedElements(await this.getDriver().findElements(WebViewBase.locators.WebView.iframe));
 		if (frames.length === 0) {
 			return undefined;
 		}
