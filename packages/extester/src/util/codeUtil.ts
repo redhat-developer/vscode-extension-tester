@@ -420,13 +420,15 @@ export class CodeUtil {
 	/**
 	 * Create an instance of code handler
 	 * @param folder Path to folder where all the artifacts will be stored.
-	 * @param extensionsFolder Path to use as extensions directory by VS Code
+	 * @param extensionsFolder Path to use as extensions directory by VS Code.
+	 * Defaults to the `EXTENSIONS_FOLDER` environment variable when not given.
 	 */
 	constructor(folder: string = DEFAULT_STORAGE_FOLDER, type: ReleaseQuality = ReleaseQuality.Stable, extensionsFolder?: string, coverage?: boolean) {
 		this.availableVersions = [];
 		this.downloadPlatform = this.getPlatform();
 		this.downloadFolder = path.resolve(folder);
-		this.extensionsFolder = extensionsFolder ? path.resolve(extensionsFolder) : undefined;
+		const extensionsDir = extensionsFolder ?? process.env.EXTENSIONS_FOLDER;
+		this.extensionsFolder = extensionsDir ? path.resolve(extensionsDir) : undefined;
 		this.coverage = coverage;
 		this.releaseType = type;
 
