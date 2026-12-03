@@ -401,6 +401,9 @@ export function resolveMacExecutable(codeFolder: string, type: ReleaseQuality): 
 	return undefined;
 }
 
+/** One component entry in VS Code's cgmanifest.json */
+type ManifestRegistration = { version?: string; component?: { git?: { name?: string } } };
+
 export class CodeUtil {
 	private readonly codeFolder: string;
 	private readonly downloadPlatform: string;
@@ -794,39 +797,15 @@ export class CodeUtil {
 		// Prefer asking the installed binary itself: in ELECTRON_RUN_AS_NODE mode
 		// process.versions.chrome carries the exact bundled Chromium version, which
 		// avoids the network round-trip and cgmanifest's structure assumptions.
-		// Only trusted when the installed version is the one being asked about.
-		try {
-			if (this.getExistingCodeVersion() === literalVersion) {
-				const localChromium = this.getChromiumVersionFromBinary();
-				if (localChromium) {
-					return localChromium;
-				}
-			}
-		} catch {
-			// no usable local installation — fall through to the manifest lookup
+		const localChromium = this.getVersionFromMatchingInstall(literalVersion, () => this.getChromiumVersionFromBinary());
+		if (localChromium) {
+			return localChromium;
 		}
-
-		let revision = literalVersion;
-		if (literalVersion.endsWith('-insider')) {
-			if (codeVersion === 'latest') {
-				revision = 'main';
-			} else {
-				revision = literalVersion.substring(0, literalVersion.indexOf('-insider'));
-				revision = `release/${revision.substring(0, revision.lastIndexOf('.'))}`;
-			}
-		} else {
-			revision = `release/${revision.substring(0, revision.lastIndexOf('.'))}`;
-		}
-
-		const fileName = 'manifest.json';
-		const url = `https://raw.githubusercontent.com/Microsoft/vscode/${revision}/cgmanifest.json`;
 
 		try {
 			// the download must stay inside the try block so that a network failure
 			// can still fall back to the offline lookup below
-			await Download.getFile(url, path.join(this.downloadFolder, fileName));
-			const manifestPath = path.join(this.downloadFolder, fileName);
-			const manifest = JSON.parse(fs.readFileSync(manifestPath, 'utf-8'));
+			const manifest = await this.downloadCgManifest(codeVersion, literalVersion);
 			const version = CodeUtil.parseChromiumVersionFromManifest(manifest);
 			if (!version) {
 				throw new Error('No Chromium registration found in cgmanifest.json');
@@ -845,18 +824,91 @@ export class CodeUtil {
 	}
 
 	/**
+	 * Finds the version of Electron used for given VS Code version. Needed where
+	 * ChromeDriver has to come from Electron's releases (Linux on ARM).
+	 *
+	 * @param codeVersion version of VS Code, default latest
+	 */
+	async getElectronVersion(codeVersion: string = 'latest'): Promise<string> {
+		await this.checkCodeVersion(codeVersion);
+		const literalVersion = codeVersion === 'latest' ? this.availableVersions[0] : codeVersion;
+
+		const localElectron = this.getVersionFromMatchingInstall(literalVersion, () => this.getRuntimeVersionFromBinary('electron'));
+		if (localElectron) {
+			return localElectron;
+		}
+
+		let manifest: unknown;
+		try {
+			manifest = await this.downloadCgManifest(codeVersion, literalVersion);
+		} catch {
+			// reported below with the version that was asked for
+		}
+		const version = CodeUtil.parseComponentVersionFromManifest(manifest, 'electron');
+		if (!version) {
+			throw new Error(`Unable to determine the Electron version of VS Code ${literalVersion}`);
+		}
+		return version;
+	}
+
+	/**
+	 * Run a version lookup against the installed VS Code binary, but only when
+	 * the installed version is the one being asked about.
+	 */
+	private getVersionFromMatchingInstall(literalVersion: string, lookup: () => string | undefined): string | undefined {
+		try {
+			if (this.getExistingCodeVersion() === literalVersion) {
+				return lookup();
+			}
+		} catch {
+			// no usable local installation
+		}
+		return undefined;
+	}
+
+	/**
+	 * Download VS Code's cgmanifest.json, which registers the bundled Chromium
+	 * and Electron versions, for the release branch of a given version.
+	 */
+	private async downloadCgManifest(codeVersion: string, literalVersion: string): Promise<unknown> {
+		let revision = literalVersion;
+		if (literalVersion.endsWith('-insider')) {
+			if (codeVersion === 'latest') {
+				revision = 'main';
+			} else {
+				revision = literalVersion.substring(0, literalVersion.indexOf('-insider'));
+				revision = `release/${revision.substring(0, revision.lastIndexOf('.'))}`;
+			}
+		} else {
+			revision = `release/${revision.substring(0, revision.lastIndexOf('.'))}`;
+		}
+
+		const manifestPath = path.join(this.downloadFolder, 'manifest.json');
+		await Download.getFile(`https://raw.githubusercontent.com/Microsoft/vscode/${revision}/cgmanifest.json`, manifestPath);
+		return JSON.parse(fs.readFileSync(manifestPath, 'utf-8'));
+	}
+
+	/**
 	 * Pull the bundled Chromium version out of VS Code's cgmanifest.json.
 	 * The chromium registration is matched by name — its position in the
 	 * registrations array is not guaranteed — keeping the historical
 	 * first-entry behavior as a fallback.
 	 */
 	static parseChromiumVersionFromManifest(manifest: unknown): string | undefined {
-		const registrations = (manifest as { registrations?: { version?: string; component?: { git?: { name?: string } } }[] } | undefined)?.registrations;
-		if (!Array.isArray(registrations) || registrations.length === 0) {
-			return undefined;
-		}
-		const chromium = registrations.find((reg) => reg?.component?.git?.name === 'chromium') ?? registrations[0];
-		return chromium?.version;
+		return CodeUtil.parseComponentVersionFromManifest(manifest, 'chromium') ?? CodeUtil.getManifestRegistrations(manifest)[0]?.version;
+	}
+
+	/**
+	 * Pull the version of a named component (e.g. electron) out of VS Code's
+	 * cgmanifest.json. Returns undefined when it is not registered.
+	 */
+	static parseComponentVersionFromManifest(manifest: unknown, name: string): string | undefined {
+		return CodeUtil.getManifestRegistrations(manifest).find((reg) => reg?.component?.git?.name === name)?.version;
+	}
+
+	private static getManifestRegistrations(manifest: unknown): ManifestRegistration[] {
+		const registrations = (manifest as { registrations?: ManifestRegistration[] } | undefined)?.registrations;
+		return Array.isArray(registrations) ? registrations : [];
 	}
 
 	/**
@@ -866,7 +918,15 @@ export class CodeUtil {
 	 * does not report one.
 	 */
 	private getChromiumVersionFromBinary(): string | undefined {
-		const script = 'console.log(process.versions.chrome)';
+		return this.getRuntimeVersionFromBinary('chrome');
+	}
+
+	/**
+	 * Read a runtime version (chrome or electron) from the installed VS Code
+	 * binary's process.versions in ELECTRON_RUN_AS_NODE mode.
+	 */
+	private getRuntimeVersionFromBinary(component: 'chrome' | 'electron'): string | undefined {
+		const script = `console.log(process.versions.${component})`;
 		let out: Buffer;
 		try {
 			const command = `${this.cliEnv} "${this.getExecutablePath()}"`;
@@ -875,7 +935,9 @@ export class CodeUtil {
 			return undefined;
 		}
 		const version = out.toString().trim().split('\n').pop()?.trim() ?? '';
-		return /^\d+(\.\d+){3}$/.test(version) ? version : undefined;
+		// Chromium versions have four parts, Electron versions three
+		const pattern = component === 'chrome' ? /^\d+(\.\d+){3}$/ : /^\d+(\.\d+){2}$/;
+		return pattern.test(version) ? version : undefined;
 	}
 
 	/**

@@ -22,6 +22,7 @@ import * as fs from 'fs-extra';
 import { logging } from 'selenium-webdriver';
 import { DriverUtil } from '../util/driverUtil';
 import { Download } from '../util/download';
+import { Unpack } from '../util/unpack';
 
 describe('DriverUtil.chromeDriverLogLevelArgs', () => {
 	it('maps INFO to --log-level=INFO with readable timestamps', () => {
@@ -189,5 +190,93 @@ describe('DriverUtil ChromeDriver version resolution', () => {
 			requestedUrls.some((u) => u.endsWith('LATEST_RELEASE_148.0.7778')),
 			'build-level endpoint must be tried before the milestone-level one',
 		);
+	});
+});
+
+describe('DriverUtil platform mapping (#2180)', () => {
+	it('keeps the Chrome for Testing platform names for x64 Linux, macOS and Windows', () => {
+		assert.strictEqual(DriverUtil.getChromeDriverPlatform('linux', 'x64'), 'linux64');
+		assert.strictEqual(DriverUtil.getChromeDriverPlatform('darwin', 'arm64'), 'mac-arm64');
+		assert.strictEqual(DriverUtil.getChromeDriverPlatform('win32', 'x64'), 'win64');
+		assert.strictEqual(DriverUtil.getChromeDriverPlatform('win32', 'arm64'), 'win32');
+	});
+
+	it('uses ARM folder names on ARM Linux instead of the x64 linux64 build', () => {
+		assert.strictEqual(DriverUtil.getChromeDriverPlatform('linux', 'arm64'), 'linux-arm64');
+		assert.strictEqual(DriverUtil.getChromeDriverPlatform('linux', 'arm'), 'linux-armv7l');
+	});
+
+	it('takes the driver from Electron only on ARM Linux', () => {
+		assert.strictEqual(DriverUtil.getElectronChromeDriverArch('linux', 'arm64'), 'arm64');
+		assert.strictEqual(DriverUtil.getElectronChromeDriverArch('linux', 'arm'), 'armv7l');
+		assert.strictEqual(DriverUtil.getElectronChromeDriverArch('linux', 'x64'), undefined);
+		assert.strictEqual(DriverUtil.getElectronChromeDriverArch('darwin', 'arm64'), undefined);
+		assert.strictEqual(DriverUtil.getElectronChromeDriverArch('win32', 'arm64'), undefined);
+	});
+});
+
+describe('DriverUtil.downloadElectronChromeDriver (#2180)', () => {
+	const binary = process.platform === 'win32' ? 'chromedriver.exe' : 'chromedriver';
+	const originalArch = DriverUtil.getElectronChromeDriverArch;
+	const originalGetFile = Download.getFile;
+	const originalUnpack = Unpack.unpack;
+	let storage: string;
+	let downloads: string[];
+	let unpackTargets: string[];
+
+	beforeEach(async () => {
+		storage = await fs.mkdtemp(path.join(os.tmpdir(), 'extest-driver-test-'));
+		downloads = [];
+		unpackTargets = [];
+		DriverUtil.getElectronChromeDriverArch = () => 'arm64';
+		Download.getFile = async (url: string, destination: string) => {
+			downloads.push(url);
+			await fs.outputFile(destination, 'zip');
+		};
+		// Electron's archive is flat: the binary and its debug symbols at the root
+		Unpack.unpack = async (_input, target) => {
+			unpackTargets.push(target.toString());
+			await fs.outputFile(path.join(target.toString(), binary), '#!/bin/sh\necho "ChromeDriver 142.0.7444.175 (8c73bd35-refs/heads/main@{#1538048})"\n');
+			await fs.outputFile(path.join(target.toString(), 'chromedriver.debug'), 'symbols');
+		};
+	});
+
+	afterEach(async () => {
+		DriverUtil.getElectronChromeDriverArch = originalArch;
+		Download.getFile = originalGetFile;
+		Unpack.unpack = originalUnpack;
+		await fs.remove(storage);
+	});
+
+	it('downloads the driver of the exact Electron release into the platform folder', async () => {
+		const driver = await new DriverUtil(storage).downloadElectronChromeDriver('39.2.3', '142.0.7444.175');
+
+		assert.deepStrictEqual(downloads, ['https://github.com/electron/electron/releases/download/v39.2.3/chromedriver-v39.2.3-linux-arm64.zip']);
+		assert.strictEqual(driver, DriverUtil.findChromeDriverBinary(storage));
+		assert.deepStrictEqual(unpackTargets, [path.dirname(driver)]);
+		assert.ok(!fs.existsSync(path.join(path.dirname(driver), 'chromedriver.debug')), 'debug symbols should be removed');
+	});
+
+	it('reuses a cached driver that reports the expected Chromium version', async function () {
+		if (process.platform === 'win32') {
+			this.skip();
+		}
+		const util = new DriverUtil(storage);
+		await util.downloadElectronChromeDriver('39.2.3', '142.0.7444.175');
+		downloads = [];
+
+		await util.downloadElectronChromeDriver('39.2.3', '142.0.7444.175');
+
+		assert.deepStrictEqual(downloads, []);
+	});
+
+	it('rejects malformed versions before building the URL', async () => {
+		await assert.rejects(new DriverUtil(storage).downloadElectronChromeDriver('39.2.3/../x', '142.0.7444.175'), /Invalid ChromeDriver version/);
+		assert.deepStrictEqual(downloads, []);
+	});
+
+	it('refuses platforms Electron publishes no usable driver for', async () => {
+		DriverUtil.getElectronChromeDriverArch = () => undefined;
+		await assert.rejects(new DriverUtil(storage).downloadElectronChromeDriver('39.2.3', '142.0.7444.175'), /Electron does not publish/);
 	});
 });
