@@ -40,11 +40,24 @@ import * as fs from 'fs-extra';
 export const ELECTRON_LAUNCH_BLOCKING_ENV = ['ELECTRON_RUN_AS_NODE', 'ELECTRON_NO_ATTACH_CONSOLE'];
 
 /**
- * Copy of `env` without variables that break launching VS Code as a browser.
+ * Environment variables VS Code resolves its user data folder from before it
+ * looks at `--user-data-dir` (microsoft/vscode src/vs/platform/environment/node/userDataPath.ts).
+ * With either set, VS Code ignores the folder ExTester passes and writes its
+ * DevToolsActivePort file elsewhere, so ChromeDriver waits for it until it
+ * gives up with "DevToolsActivePort file doesn't exist" (#2072), or VS Code
+ * hands its arguments to the user's own running instance and exits.
+ * `VSCODE_PORTABLE` leaks into every terminal and task of a portable VS Code,
+ * because VS Code keeps it when it sanitizes the terminal environment.
+ */
+export const USER_DATA_OVERRIDE_ENV = ['VSCODE_PORTABLE', 'VSCODE_APPDATA'];
+
+/**
+ * Copy of `env` without variables that break launching VS Code as a browser
+ * or make it ignore the user data folder ExTester launches it with.
  * Matching is case-insensitive because Windows environment names are.
  */
 export function browserLaunchEnvironment(env: NodeJS.ProcessEnv): Record<string, string> {
-	const blocked = new Set(ELECTRON_LAUNCH_BLOCKING_ENV);
+	const blocked = new Set([...ELECTRON_LAUNCH_BLOCKING_ENV, ...USER_DATA_OVERRIDE_ENV]);
 	const result: Record<string, string> = {};
 	for (const [key, value] of Object.entries(env)) {
 		if (value !== undefined && !blocked.has(key.toUpperCase())) {
@@ -205,6 +218,8 @@ export interface LaunchFailureContext {
 // ChromeDriver ~128 to ~146 replaced "Chrome instance exited" with this text
 // whenever --user-data-dir was passed, whatever the real reason for the exit was.
 const USER_DATA_DIR_IN_USE = /user data directory is already in use/i;
+// ChromeDriver gave up waiting for the browser while it was still running
+const DEVTOOLS_PORT_TIMEOUT = /DevToolsActivePort file doesn't exist/i;
 
 /**
  * Concrete problems detectable from the error and the environment, as opposed
@@ -222,6 +237,11 @@ export function detectLaunchProblems(errorMessage: string, platform: NodeJS.Plat
 			'ChromeDriver says the user data directory is "already in use", but this ChromeDriver version reports that for any VS Code exit during launch, because ExTester always passes --user-data-dir. Another instance using the folder is only one possible reason; the VS Code output and logs here show the actual one.',
 		);
 	}
+	if (DEVTOOLS_PORT_TIMEOUT.test(errorMessage)) {
+		problems.push(
+			'VS Code was still running when ChromeDriver stopped waiting for the DevToolsActivePort file that VS Code writes into its user data folder. Either VS Code used another user data folder than the --user-data-dir ExTester passed (ExTester removes VSCODE_PORTABLE and VSCODE_APPDATA from the launch environment because they override it), or its startup was blocked, e.g. by a system permission dialog or security software. On macOS, check System Settings > Privacy & Security for a prompt about the VS Code app in the storage folder.',
+		);
+	}
 	return problems;
 }
 
@@ -232,15 +252,18 @@ export function detectLaunchProblems(errorMessage: string, platform: NodeJS.Plat
  */
 export function formatLaunchFailure(ctx: LaunchFailureContext): string {
 	const platform = ctx.platform ?? process.platform;
+	const timedOut = DEVTOOLS_PORT_TIMEOUT.test(ctx.error.message);
 	const sections: string[] = [
-		`VS Code exited during launch, before ChromeDriver could connect to it.`,
+		timedOut
+			? 'VS Code did not finish starting: ChromeDriver gave up waiting for it to report its DevTools port.'
+			: 'VS Code exited during launch, before ChromeDriver could connect to it.',
 		`ChromeDriver reported: ${ctx.error.message.split('\n')[0]}`,
 	];
 	const problems = detectLaunchProblems(ctx.error.message, platform, ctx.env ?? process.env);
 	if (problems.length > 0) {
 		sections.push(`Detected:\n${indent(problems.map((problem) => '- ' + problem))}`);
 	}
-	if (platform === 'win32') {
+	if (platform === 'win32' && !timedOut) {
 		sections.push(
 			`Note: on Windows ChromeDriver reports almost any non-zero exit code as "crashed"; this usually means VS Code refused to start, not that it hit a native crash.`,
 		);
@@ -255,7 +278,7 @@ export function formatLaunchFailure(ctx: LaunchFailureContext): string {
 	if (browserOutput.length > 0) {
 		sections.push(`VS Code output (from ${ctx.chromeDriverLog}):\n${indent(browserOutput)}`);
 	} else {
-		sections.push(`VS Code printed nothing before exiting. Full ChromeDriver log: ${ctx.chromeDriverLog}`);
+		sections.push(`VS Code printed nothing during launch. Full ChromeDriver log: ${ctx.chromeDriverLog}`);
 	}
 
 	const mainLog = findLatestMainLog(ctx.userDataDir, ctx.launchStartedMs);
@@ -266,7 +289,8 @@ export function formatLaunchFailure(ctx: LaunchFailureContext): string {
 		}
 	}
 
-	const dumps = listNewFiles(ctx.crashesDir, ctx.launchStartedMs);
+	// Crashpad also keeps its own settings.dat and metadata here; only .dmp files are dumps
+	const dumps = listNewFiles(ctx.crashesDir, ctx.launchStartedMs).filter((file) => file.endsWith('.dmp'));
 	if (dumps.length > 0) {
 		sections.push(`Crash dumps written during launch:\n${indent(dumps)}`);
 	}
