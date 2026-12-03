@@ -1013,7 +1013,7 @@ export class CodeUtil {
 		this.cliEnv = 'ELECTRON_RUN_AS_NODE=1';
 
 		if (platform === 'linux') {
-			platform += arch === 'ia32' ? '-ia32' : `-${arch}`;
+			platform += `-${CodeUtil.getLinuxDownloadArch(arch)}`;
 		} else if (platform === 'win32') {
 			switch (arch) {
 				case 'arm64': {
@@ -1035,6 +1035,15 @@ export class CodeUtil {
 		}
 
 		return platform;
+	}
+
+	/**
+	 * VS Code's name for a Linux architecture in its download URLs and archive
+	 * folders. Node calls 32-bit ARM 'arm', VS Code publishes it as 'armhf'
+	 * (linux-arm is a 404); every other architecture keeps Node's name.
+	 */
+	static getLinuxDownloadArch(arch: string = process.arch): string {
+		return arch === 'arm' ? 'armhf' : arch;
 	}
 
 	/**

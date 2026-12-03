@@ -707,6 +707,17 @@ describe('CodeUtil.parseChromiumVersionFromManifest', () => {
 	});
 });
 
+describe('CodeUtil.getLinuxDownloadArch (#2180)', () => {
+	it("uses VS Code's armhf name for 32-bit ARM", () => {
+		assert.strictEqual(CodeUtil.getLinuxDownloadArch('arm'), 'armhf');
+	});
+
+	it('keeps Node architecture names VS Code also uses', () => {
+		assert.strictEqual(CodeUtil.getLinuxDownloadArch('x64'), 'x64');
+		assert.strictEqual(CodeUtil.getLinuxDownloadArch('arm64'), 'arm64');
+	});
+});
+
 describe('CodeUtil.parseComponentVersionFromManifest', () => {
 	it('finds a registration by name', () => {
 		const manifest = {
