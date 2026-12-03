@@ -48,7 +48,22 @@ declare module 'mocha' {
 const MOCHARC_YAML_SCHEMA = yaml.CORE_SCHEMA.withTags(yaml.mergeTag);
 
 /**
- * Expand test file glob patterns into the ordered set of files Mocha will load
+ * Compares test file paths by their characters, with forward slashes on every platform,
+ * so the files sort the same way on Windows, macOS and Linux and in every locale.
+ */
+function compareTestFiles(a: string, b: string): number {
+	const keyA = a.split(path.sep).join('/');
+	const keyB = b.split(path.sep).join('/');
+	if (keyA === keyB) {
+		return 0;
+	}
+	return keyA < keyB ? -1 : 1;
+}
+
+/**
+ * Expand test file glob patterns into the ordered set of files Mocha will load.
+ * Patterns keep the order they are given in. The files one pattern matches load in
+ * alphabetical order of their paths, because glob itself does not guarantee any order.
  * @param testFilesPattern glob patterns of test files, optionally wrapped in single quotes
  */
 export function expandTestFiles(testFilesPattern: string[]): Set<string> {
@@ -56,8 +71,8 @@ export function expandTestFiles(testFilesPattern: string[]): Set<string> {
 	for (const pattern of testFilesPattern) {
 		const universalPattern = pattern.replace(/'/g, '');
 		globSync(universalPattern)
-			.reverse()
-			.forEach((val) => testFiles.add(val));
+			.sort(compareTestFiles)
+			.forEach((file) => testFiles.add(file));
 	}
 	return testFiles;
 }
