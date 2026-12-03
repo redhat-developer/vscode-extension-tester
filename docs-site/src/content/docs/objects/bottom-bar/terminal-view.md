@@ -27,6 +27,8 @@ await terminalView.selectChannel("Git");
 await terminalView.executeCommand("git status");
 ```
 
+The command is typed into the active terminal, the one shown in the panel (select another one with `selectChannel` first). With split terminals it goes to the active split, the same one `getText` and `killTerminal` work on.
+
 ## Get Text
 
 Select all text and copy it to a variable. No formatting provided.

@@ -15,7 +15,7 @@
  * limitations under the License.
  */
 
-import { Key, until } from 'selenium-webdriver';
+import { error, Key, until, WebElement } from 'selenium-webdriver';
 import { BottomBarPanel, ContentAssist, Workbench } from '../..';
 import { TextView, ChannelView } from './AbstractViews';
 import { ElementWithContextMenu } from '../ElementWithContextMenu';
@@ -122,7 +122,7 @@ export class TerminalView extends ChannelView {
 	 * @returns Promise resolving when the command is finished
 	 */
 	async executeCommand(command: string, timeout: number = 0): Promise<void> {
-		const input = await this.findElement(TerminalView.locators.TerminalView.textArea);
+		const input = await this.getActiveInput();
 
 		try {
 			await input.clear();
@@ -144,6 +144,74 @@ export class TerminalView extends ChannelView {
 				message: `Terminal command did not complete within ${effectiveTimeout}ms`,
 			},
 		);
+	}
+
+	/**
+	 * Find the input of the active terminal instance, the one other terminal commands
+	 * (select all, kill) act on.
+	 * Every terminal keeps its own input in the DOM, hidden terminals included,
+	 * so the first one in the panel is not always the one the user sees.
+	 * @returns Promise resolving to the input element of the active terminal
+	 */
+	private async getActiveInput(): Promise<WebElement> {
+		// a new terminal is shown before its input is created, give the input a moment to appear
+		const inputs = await this.tryFor(async () => {
+			const found = await this.findElements(TerminalView.locators.TerminalView.activeTextArea);
+			return found.length > 0 ? found : undefined;
+		});
+		if (!inputs) {
+			return await this.getVisibleInput();
+		}
+		if (inputs.length === 1) {
+			return inputs[0];
+		}
+		// split terminals are all shown; the active one is focused, or gets focus from the focus command
+		let input = await this.getFocusedInput(inputs);
+		if (!input) {
+			await new Workbench().executeCommand(TerminalView.locators.TerminalView.focusCommand);
+			input = await this.tryFor(() => this.getFocusedInput(inputs));
+		}
+		return input ?? inputs[0];
+	}
+
+	private async getFocusedInput(inputs: WebElement[]): Promise<WebElement | undefined> {
+		const focused = await this.getDriver().switchTo().activeElement();
+		for (const input of inputs) {
+			if (await WebElement.equals(input, focused)) {
+				return input;
+			}
+		}
+		return undefined;
+	}
+
+	/**
+	 * Fallback for when no active terminal is found: the first input that is rendered.
+	 * isDisplayed() does not work here, the input is always transparent and zero-sized;
+	 * an input inside a hidden terminal has no client rects.
+	 */
+	private async getVisibleInput(): Promise<WebElement> {
+		const inputs = await this.findElements(TerminalView.locators.TerminalView.textArea);
+		for (const input of inputs) {
+			if (await this.getDriver().executeScript<boolean>('return arguments[0].getClientRects().length > 0;', input)) {
+				return input;
+			}
+		}
+		return await this.findElement(TerminalView.locators.TerminalView.textArea);
+	}
+
+	/**
+	 * Poll a condition for a short while
+	 * @returns Promise resolving to the condition's value, or undefined if it was not met in time
+	 */
+	private async tryFor<T>(condition: () => Promise<T | undefined>, timeout: number = 2000): Promise<T | undefined> {
+		try {
+			return await this.getDriver().wait(condition, timeout, undefined, 100);
+		} catch (err) {
+			if (err instanceof error.TimeoutError) {
+				return undefined;
+			}
+			throw err;
+		}
 	}
 
 	/**
