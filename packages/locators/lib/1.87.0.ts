@@ -15,31 +15,31 @@
  * limitations under the License.
  */
 
-import { By, fromText, LocatorDiff } from '@redhat-developer/page-objects';
+import { By, fromText, LocatorDiff, xpathLiteral } from '@redhat-developer/page-objects';
 
 export const diff: LocatorDiff = {
 	locators: {
 		BottomBarPanel: {
 			close: 'Hide Panel',
 			globalActions: By.className('global-actions'),
-			action: (label: string) => By.xpath(`.//a[starts-with(@aria-label, '${label}')]`),
+			action: (label: string) => By.xpath(`.//a[starts-with(@aria-label, ${xpathLiteral(label)})]`),
 		},
 		SettingsEditor: {
 			comboValue: 'value',
-			action: (label: string) => By.xpath(`.//a[@aria-label='${label}']`),
+			action: (label: string) => By.xpath(`.//a[@aria-label=${xpathLiteral(label)}]`),
 		},
 		FindWidget: {
-			checkbox: (title: string) => By.xpath(`.//div[@role='checkbox' and starts-with(@aria-label, "${title}")]`),
+			checkbox: (title: string) => By.xpath(`.//div[@role='checkbox' and starts-with(@aria-label, ${xpathLiteral(title)})]`),
 		},
 		Notification: {
-			buttonConstructor: (title: string) => By.xpath(`.//a[@role='button' and text()='${title}']`),
+			buttonConstructor: (title: string) => By.xpath(`.//a[@role='button' and text()=${xpathLiteral(title)}]`),
 			actionLabel: {
 				value: fromText(),
 			},
 		},
 		ScmView: {
 			action: By.className('action-label'),
-			actionConstructor: (title: string) => By.xpath(`.//a[@aria-label='${title}']`),
+			actionConstructor: (title: string) => By.xpath(`.//a[@aria-label=${xpathLiteral(title)}]`),
 			actionLabel: 'aria-label',
 		},
 		ViewTitlePart: {

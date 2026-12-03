@@ -37,7 +37,7 @@ export function activate(context: vscode.ExtensionContext) {
 	}
 
 	const notificationCommand = vscode.commands.registerCommand('extension.notification', async () => {
-		await vscode.window.showInformationMessage('This is a notification', 'Yes', 'No');
+		await vscode.window.showInformationMessage('This is a notification', 'Yes', "Don't Show Again");
 	});
 	const quickPickCommand = vscode.commands.registerCommand('extension.quickpick', async () => {
 		await vscode.window.showQuickPick(['test1', 'test2', 'test3'], {

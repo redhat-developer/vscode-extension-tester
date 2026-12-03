@@ -625,6 +625,27 @@ export function fromText(locator?: By): (el: WebElement) => Promise<string> {
 	};
 }
 
+/**
+ * Turn a string into an XPath 1.0 string literal that matches it exactly, quotes included.
+ * Use it for every value put into an XPath expression: a label such as "Don't Show Again"
+ * written between single quotes ends the literal early and makes the expression invalid.
+ *
+ * @param value the string to match
+ * @returns the value in single quotes, in double quotes when it contains a single quote,
+ * or a concat() expression when it contains both kinds of quote
+ */
+export function xpathLiteral(value: string): string {
+	if (!value.includes("'")) {
+		return `'${value}'`;
+	}
+	if (!value.includes('"')) {
+		return `"${value}"`;
+	}
+	const parts = value.split("'").map((part) => `'${part}'`);
+	const separator = `, "'", `;
+	return `concat(${parts.join(separator)})`;
+}
+
 export async function findBestContainingElement(container: IRectangle, testElements: WebElement[]): Promise<WebElement | undefined> {
 	if (testElements.length === 0) {
 		return undefined;
