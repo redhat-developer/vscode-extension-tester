@@ -144,7 +144,10 @@ export class TerminalView extends ChannelView {
 		await input.sendKeys(command, Key.ENTER);
 
 		const waitForCompletion = timeout !== undefined;
-		const effectiveTimeout = timeout === undefined ? 30000 : timeout > 0 ? timeout : Infinity;
+		let effectiveTimeout = 30000;
+		if (waitForCompletion) {
+			effectiveTimeout = timeout > 0 ? timeout : Infinity;
+		}
 		await this.getWaitHelper().forCondition(
 			async () => {
 				if (waitForCompletion) {

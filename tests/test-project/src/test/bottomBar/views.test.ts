@@ -153,8 +153,10 @@ describe('Output View/Text Views', function () {
 		});
 
 		it('executeCommand detects a command that clears the terminal', async function () {
-			this.timeout(15_000);
-			await terminal.executeCommand('clear', 5000);
+			this.timeout(20_000);
+			const start = Date.now();
+			await terminal.executeCommand('clear', 10_000);
+			expect(Date.now() - start).to.be.below(5_000);
 		});
 
 		it('newTerminal opens a new term channel', async function () {
