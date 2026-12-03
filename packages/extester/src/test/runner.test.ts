@@ -21,7 +21,7 @@ import * as os from 'os';
 import Mocha from 'mocha';
 import * as path from 'path';
 import { VSBrowser } from '../browser';
-import { exitCode, expandTestFiles, GlobalFixture, installGlobalFixtures, screenshotsReport, VSRunner } from '../suite/runner';
+import { exitCode, expandTestFiles, findMochaConfig, GlobalFixture, installGlobalFixtures, screenshotsReport, VSRunner } from '../suite/runner';
 import { ReleaseQuality } from '../util/codeUtil';
 
 /**
@@ -39,8 +39,8 @@ function writeMocharc(content: string, name = '.mocharc.yml'): string {
  * what `new Mocha(...)` receives.
  */
 function loadMochaConfig(file: string): Mocha.MochaOptions {
-	const runner = new VSRunner('/dev/null', '1.100.0', ReleaseQuality.Stable);
-	return runner['loadConfig'](file);
+	const runner = new VSRunner('/dev/null', '1.100.0', ReleaseQuality.Stable, file);
+	return runner['mochaOptions'];
 }
 
 describe('VSRunner mocha config loading (YAML)', () => {
@@ -106,6 +106,144 @@ describe('VSRunner mocha config loading (YAML)', () => {
 	it('still rejects malformed YAML when the config was passed explicitly', () => {
 		const file = mocharc('timeout: [unclosed\n');
 		assert.throws(() => loadMochaConfig(file), /Failed to parse mocha configuration/);
+	});
+});
+
+describe('VSRunner mocha config loading (JavaScript, TypeScript and JSONC)', () => {
+	const tmpDirs: string[] = [];
+	const cwd = process.cwd();
+
+	afterEach(() => {
+		process.chdir(cwd);
+		for (const dir of tmpDirs.splice(0)) {
+			fs.rmSync(dir, { recursive: true, force: true });
+		}
+	});
+
+	function mocharc(content: string, name: string): string {
+		const file = writeMocharc(content, name);
+		tmpDirs.push(path.dirname(file));
+		return file;
+	}
+
+	const tsOptions = ['const options: { timeout: number; bail: boolean } = { timeout: 5000, bail: true };', 'export default options;', ''].join('\n');
+
+	for (const name of ['.mocharc.ts', '.mocharc.cts', '.mocharc.mts']) {
+		it(`loads the default export of ${name} with tsx`, () => {
+			assert.deepStrictEqual(loadMochaConfig(mocharc(tsOptions, name)), { timeout: 5000, bail: true });
+		});
+	}
+
+	it('loads a .mocharc.ts that assigns module.exports with export =', () => {
+		const file = mocharc('const options: { slow: number } = { slow: 75 };\nexport = options;\n', '.mocharc.ts');
+		assert.deepStrictEqual(loadMochaConfig(file), { slow: 75 });
+	});
+
+	it('loads .mocharc.cjs', () => {
+		assert.deepStrictEqual(loadMochaConfig(mocharc('module.exports = { retries: 2 };\n', '.mocharc.cjs')), { retries: 2 });
+	});
+
+	it('loads the default export of .mocharc.mjs where Node.js can require ES modules', function () {
+		if (!(process.features as { require_module?: boolean }).require_module) {
+			this.skip();
+		}
+		assert.deepStrictEqual(loadMochaConfig(mocharc('export default { timeout: 7 };\n', '.mocharc.mjs')), { timeout: 7 });
+	});
+
+	it('applies MOCHA_GREP to a .mocharc.mjs with only named exports', function () {
+		if (!(process.features as { require_module?: boolean }).require_module) {
+			this.skip();
+		}
+		const file = mocharc('export const timeout = 7;\n', '.mocharc.mjs');
+		process.env.MOCHA_GREP = 'foo';
+		try {
+			assert.deepStrictEqual(loadMochaConfig(file), { timeout: 7, grep: 'foo' });
+		} finally {
+			delete process.env.MOCHA_GREP;
+		}
+	});
+
+	it('does not change the cached module export of a JavaScript config', () => {
+		const file = mocharc('module.exports = { timeout: 3 };\n', '.mocharc.cjs');
+		process.env.MOCHA_GREP = 'foo';
+		try {
+			loadMochaConfig(file);
+		} finally {
+			delete process.env.MOCHA_GREP;
+		}
+		assert.deepStrictEqual(require(file), { timeout: 3 });
+	});
+
+	it('names the skipped file first when an auto-discovered config cannot be loaded', () => {
+		const dir = path.dirname(mocharc('{ "timeout": }\n', '.mocharc.jsonc'));
+		process.chdir(dir);
+		const logs: string[] = [];
+		const log = console.log;
+		console.log = (...args: unknown[]) => logs.push(args.join(' '));
+		try {
+			assert.deepStrictEqual(new VSRunner('/dev/null', '1.100.0', ReleaseQuality.Stable)['mochaOptions'], {});
+		} finally {
+			console.log = log;
+		}
+		assert.ok(
+			logs.some((line) => line.startsWith(`Ignoring mocha configuration ${path.join(process.cwd(), '.mocharc.jsonc')}: Failed to parse`)),
+			logs.join('\n'),
+		);
+	});
+
+	it('uses the default export of a compiled ES module', () => {
+		const file = mocharc('Object.defineProperty(exports, "__esModule", { value: true });\nexports.default = { timeout: 42 };\n', '.mocharc.js');
+		assert.deepStrictEqual(loadMochaConfig(file), { timeout: 42 });
+	});
+
+	it('parses comments and trailing commas in .mocharc.jsonc', () => {
+		const file = mocharc('{\n  // UI tests need time\n  "timeout": 20000,\n  "spec": ["out/**/*.test.js",],\n}\n', '.mocharc.jsonc');
+		assert.deepStrictEqual(loadMochaConfig(file), { timeout: 20000, spec: ['out/**/*.test.js'] });
+	});
+
+	it('rejects malformed JSONC when the config was passed explicitly', () => {
+		const file = mocharc('{ "timeout": }\n', '.mocharc.jsonc');
+		assert.throws(() => loadMochaConfig(file), /Failed to parse mocha configuration .*ValueExpected at line 1/);
+	});
+
+	it('names tsx when a TypeScript config cannot be compiled', () => {
+		const file = mocharc(tsOptions, '.mocharc.ts');
+		process.chdir(path.dirname(file));
+		assert.throws(() => loadMochaConfig(file), /Failed to load mocha configuration .*"tsx" could not be resolved/s);
+	});
+
+	it('rejects an unsupported extension when the config was passed explicitly', () => {
+		const file = mocharc('timeout = 1\n', '.mocharc.toml');
+		assert.throws(() => loadMochaConfig(file), /Unsupported mocha configuration file extension: .*\.ts, \.cts, \.mts/);
+	});
+
+	it('follows the lookup order of Mocha for the names Mocha supports', () => {
+		const dir = path.dirname(mocharc('{}', '.mocharc.json'));
+		process.chdir(dir);
+		for (const name of ['.mocharc.jsonc', '.mocharc.yml', '.mocharc.yaml', '.mocharc.js', '.mocharc.cjs']) {
+			fs.writeFileSync(path.join(dir, name), '');
+			assert.strictEqual(findMochaConfig(), path.join(process.cwd(), name));
+		}
+	});
+
+	it('finds .mocharc.ts and .mocharc.jsonc in the working directory', () => {
+		const dir = path.dirname(mocharc('{}', '.mocharc.jsonc'));
+		process.chdir(dir);
+		assert.strictEqual(findMochaConfig(), path.join(process.cwd(), '.mocharc.jsonc'));
+		fs.writeFileSync(path.join(dir, '.mocharc.ts'), tsOptions);
+		assert.strictEqual(findMochaConfig(), path.join(process.cwd(), '.mocharc.ts'));
+	});
+
+	it('prefers a .mocharc.js over the .mocharc.ts it may be compiled from', () => {
+		const dir = path.dirname(mocharc(tsOptions, '.mocharc.ts'));
+		fs.writeFileSync(path.join(dir, '.mocharc.js'), 'module.exports = { timeout: 1 };\n');
+		process.chdir(dir);
+		assert.strictEqual(findMochaConfig(), path.join(process.cwd(), '.mocharc.js'));
+		assert.deepStrictEqual(new VSRunner('/dev/null', '1.100.0', ReleaseQuality.Stable)['mochaOptions'], { timeout: 1 });
+	});
+
+	it('returns an explicit config path unchanged', () => {
+		assert.strictEqual(findMochaConfig('custom/.mocharc.ts'), 'custom/.mocharc.ts');
 	});
 });
 
