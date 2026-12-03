@@ -290,10 +290,13 @@ export class ExTester {
 		setupOptions: Omit<SetupOptions, 'vscodeVersion'> = DEFAULT_SETUP_OPTIONS,
 		runOptions: Omit<RunOptions, 'vscodeVersion'> = DEFAULT_RUN_OPTIONS,
 	): Promise<number> {
-		// Fail before the slow downloads and VSIX install if TypeScript tests cannot be loaded.
-		// Patterns matching nothing yet (e.g. JS emitted by the extension build) are skipped here
-		// and still checked by the runner.
-		assertTypeScriptLoader(withLocators(expandTestFiles(toPatterns(testFilesPattern)), runOptions.customPageObjects));
+		// Fail before the slow downloads and VSIX install if TypeScript tests, or a TypeScript Mocha
+		// config passed explicitly, cannot be loaded. An auto-discovered config that cannot be loaded
+		// is skipped by the runner, so it is not checked here. Patterns matching nothing yet (e.g. JS
+		// emitted by the extension build) are skipped here and still checked by the runner.
+		const inputs = withLocators(expandTestFiles(toPatterns(testFilesPattern)), runOptions.customPageObjects);
+		const mochaConfig = runOptions.config;
+		assertTypeScriptLoader(mochaConfig && fs.existsSync(mochaConfig) ? [...inputs, mochaConfig] : inputs);
 		await this.setupRequirements(
 			{ ...setupOptions, vscodeVersion, settings: setupOptions.settings ?? runOptions.settings },
 			runOptions.offline,

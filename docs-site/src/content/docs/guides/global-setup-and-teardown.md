@@ -26,7 +26,7 @@ Setup and teardown fixtures run sequentially, following Mocha's normal global fi
 
 ## Configure Fixtures
 
-Define your fixtures with the `globalSetup` and `globalTeardown` keys of a JavaScript Mocha configuration file. For example, `.mocharc.js`:
+Define your fixtures with the `globalSetup` and `globalTeardown` keys of a JavaScript or TypeScript Mocha configuration file. For example, `.mocharc.js`:
 
 ```js
 module.exports = {
@@ -45,7 +45,7 @@ module.exports = {
 
 The `globalSetup` and `globalTeardown` properties can be assigned a function or an array of functions.
 
-> **Important:** Only the `globalSetup` and `globalTeardown` keys of a JavaScript `.mocharc` file are supported.
+> **Important:** Only the `globalSetup` and `globalTeardown` keys of a JavaScript or TypeScript `.mocharc` file are supported.
 > ExTester creates Mocha programmatically and does not process the `require` option, so fixtures exported as
 > `mochaGlobalSetup` / `mochaGlobalTeardown` from a module loaded with `--require` (as described in
 > [Mocha's documentation](https://mochajs.org/#global-fixtures)) are silently ignored.
