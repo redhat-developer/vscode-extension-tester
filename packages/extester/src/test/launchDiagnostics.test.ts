@@ -86,6 +86,11 @@ describe('launchDiagnostics.browserLaunchEnvironment', () => {
 		assert.deepStrictEqual(env, { PATH: '/bin', HOME: '/h' });
 	});
 
+	it('drops variables that make VS Code ignore --user-data-dir (#2072)', () => {
+		const env = browserLaunchEnvironment({ PATH: '/bin', VSCODE_PORTABLE: '/portable/data', VSCODE_APPDATA: '/appdata', VSCODE_CWD: '/w' });
+		assert.deepStrictEqual(env, { PATH: '/bin', VSCODE_CWD: '/w' });
+	});
+
 	it('does not modify the source environment', () => {
 		const source = { ELECTRON_RUN_AS_NODE: '1' };
 		browserLaunchEnvironment(source);
@@ -156,11 +161,13 @@ describe('launchDiagnostics file helpers', () => {
 		fs.writeFileSync(path.join(root, 'chromedriver.log'), LOG);
 		fs.outputFileSync(path.join(root, 'settings', 'logs', 's1', 'main.log'), 'line a\n\nline b\n');
 		fs.outputFileSync(path.join(root, 'crashes', 'reports', 'a.dmp'), '');
+		fs.outputFileSync(path.join(root, 'crashes', 'settings.dat'), '');
 		const message = formatLaunchFailure(context('linux'));
 		assert.match(message, /ChromeDriver reported: session not created: Chrome failed to start: crashed\.\n/);
 		assert.match(message, /VS Code output \(from .*chromedriver\.log\):\n {2}\[main\] Sending env to running instance\.\.\.\n {2}node: bad option/);
 		assert.match(message, /VS Code main log \(.*main\.log\):\n {2}line a\n {2}line b/);
 		assert.match(message, /Crash dumps written during launch:\n {2}.*a\.dmp/);
+		assert.doesNotMatch(message, /settings\.dat/);
 		assert.match(message, /Common causes:/);
 		assert.doesNotMatch(message, /on Windows/);
 		assert.doesNotMatch(message, /Detected:/);
@@ -169,9 +176,17 @@ describe('launchDiagnostics file helpers', () => {
 	it('formatLaunchFailure explains the Windows "crashed" wording and copes with a missing log', () => {
 		const message = formatLaunchFailure(context('win32'));
 		assert.match(message, /on Windows ChromeDriver reports almost any non-zero exit code as "crashed"/);
-		assert.match(message, /VS Code printed nothing before exiting/);
+		assert.match(message, /VS Code printed nothing during launch/);
 		assert.match(message, /Visual C\+\+ runtime/);
 		assert.doesNotMatch(message, /main log|Crash dumps/);
+	});
+
+	it('formatLaunchFailure does not claim VS Code exited when ChromeDriver timed out (#2072)', () => {
+		const error = new Error("session not created: DevToolsActivePort file doesn't exist");
+		const message = formatLaunchFailure({ ...context('win32'), error });
+		assert.match(message, /^VS Code did not finish starting: ChromeDriver gave up waiting/);
+		assert.match(message, /Detected:\n {2}- VS Code was still running when ChromeDriver stopped waiting for the DevToolsActivePort file/);
+		assert.doesNotMatch(message, /exited during launch|reports almost any non-zero exit code/);
 	});
 
 	it('formatLaunchFailure points at a missing display and the misleading "user data directory" wording (#1840)', () => {

@@ -316,7 +316,8 @@ export class VSBrowser {
 		// ChromeDriver log; without it ChromeDriver discards them, and a VS Code
 		// that exits during startup leaves no trace of why (#2049).
 		// The environment is filtered so that e.g. an inherited ELECTRON_RUN_AS_NODE
-		// cannot turn the Electron binary into plain Node.
+		// cannot turn the Electron binary into plain Node, and an inherited
+		// VSCODE_PORTABLE cannot move VS Code off the --user-data-dir above (#2072).
 		const service = new ServiceBuilder(chromeDriverBinaryPath)
 			.loggingTo(chromeDriverLog)
 			.addArguments(
