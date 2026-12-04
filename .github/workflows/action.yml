@@ -27,7 +27,12 @@ jobs:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
-        vscode: [min, max]
+        vscode: [max]
+        # min only on Linux: the action does the same on every VS Code version, and
+        # the example project's own tests are only kept green against max elsewhere
+        include:
+          - os: ubuntu-latest
+            vscode: min
     steps:
       - name: 👷🏻 Checkout Repository
         uses: actions/checkout@v7
