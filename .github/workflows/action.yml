@@ -1,0 +1,146 @@
+name: 🎬 GitHub Action CI
+
+on:
+  push:
+    branches: [main]
+    paths: ["action/**", ".github/workflows/action.yml"]
+  pull_request:
+    branches: [main]
+    paths: ["action/**", ".github/workflows/action.yml"]
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+# Runs the action in ./action against the example project, the way an
+# extension repository uses it.
+jobs:
+  example:
+    name: 🧪 ${{ matrix.os }}-${{ matrix.vscode }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        vscode: [min, max]
+    steps:
+      - name: 👷🏻 Checkout Repository
+        uses: actions/checkout@v7
+
+      - name: 👷🏻 Checkout example project
+        uses: actions/checkout@v7
+        with:
+          repository: redhat-developer/vscode-extension-tester-example
+          path: example
+
+      - name: ⚙️ Setup NodeJS
+        uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+
+      - name: 🔧 Install and compile example project
+        run: npm ci && npm run compile
+        working-directory: example
+
+      - name: 🔍 Run the action
+        id: extester
+        uses: ./action
+        with:
+          working-directory: example
+          vscode-version: ${{ matrix.vscode }}
+
+      - name: ✅ Check outputs
+        shell: bash
+        run: |
+          echo "vscode-version=${{ steps.extester.outputs.vscode-version }} cache-hit=${{ steps.extester.outputs.cache-hit }}"
+          test -n "${{ steps.extester.outputs.vscode-version }}"
+
+  failure-artifacts:
+    name: 🧪 failure artifacts
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: 👷🏻 Checkout Repository
+        uses: actions/checkout@v7
+
+      - name: 👷🏻 Checkout example project
+        uses: actions/checkout@v7
+        with:
+          repository: redhat-developer/vscode-extension-tester-example
+          path: example
+
+      - name: ⚙️ Setup NodeJS
+        uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+
+      - name: 🔧 Install and compile example project
+        run: npm ci && npm run compile
+        working-directory: example
+
+      - name: 🔧 Add a failing test
+        working-directory: example
+        run: |
+          cat > src/ui-test/zz-fail.test.ts <<'TS'
+          describe('deliberate failure', () => {
+            it('fails so the action uploads artifacts', () => {
+              throw new Error('deliberate failure');
+            });
+          });
+          TS
+
+      - name: 🔍 Run the action (expected to fail)
+        id: extester
+        continue-on-error: true
+        uses: ./action
+        with:
+          working-directory: example
+          test-files: ./src/ui-test/zz-fail.test.ts
+          vscode-version: max
+          artifact-retention-days: 1
+
+      - name: ✅ Check the run failed and left a screenshot
+        shell: bash
+        run: |
+          test "${{ steps.extester.outcome }}" = failure
+          find "${{ steps.extester.outputs.storage }}/screenshots" -name '*.png' | grep .
+
+  cache-hit:
+    name: 🧪 cache hit
+    needs: [example]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: 👷🏻 Checkout Repository
+        uses: actions/checkout@v7
+
+      - name: 👷🏻 Checkout example project
+        uses: actions/checkout@v7
+        with:
+          repository: redhat-developer/vscode-extension-tester-example
+          path: example
+
+      - name: ⚙️ Setup NodeJS
+        uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+
+      - name: 🔧 Install and compile example project
+        run: npm ci && npm run compile
+        working-directory: example
+
+      - name: 🔍 Run the action
+        id: extester
+        uses: ./action
+        with:
+          working-directory: example
+          vscode-version: max
+
+      - name: ✅ Check VS Code and ChromeDriver came from the cache
+        shell: bash
+        run: test "${{ steps.extester.outputs.cache-hit }}" = true

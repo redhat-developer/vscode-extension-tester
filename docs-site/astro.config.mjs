@@ -106,6 +106,7 @@ export default defineConfig({
             'guides/taking-screenshots',
             'guides/failure-reports',
             'guides/custom-page-objects',
+            'guides/github-actions',
             'guides/automated-version-updates',
             'guides/extester-runner',
           ],
