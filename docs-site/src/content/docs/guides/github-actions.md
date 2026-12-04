@@ -12,7 +12,7 @@ The [ExTester action](https://github.com/redhat-developer/vscode-extension-teste
 
 ## Workflow
 
-Install your dependencies and build your extension before the action; it uses the `vscode-extension-tester` installed in your project.
+Install your dependencies and build your extension before the action; it uses the `vscode-extension-tester` installed in your project, which must be newer than 8.30.0 (the action relies on [`extest resolve`](/vscode-extension-tester/guides/test-setup/#print-the-resolved-setup)).
 
 ```yaml
 name: UI tests
