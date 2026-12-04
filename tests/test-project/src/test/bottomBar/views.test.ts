@@ -220,13 +220,15 @@ describe('Output View/Text Views', function () {
 			this.timeout(30_000);
 			const workbench = new Workbench();
 			await workbench.executeCommand('Terminal: Split Terminal');
-			const activeSplit = await terminal.getCurrentChannel();
+			// compare the terminal number only, a new terminal's name changes once its shell has started
+			const splitNumber = async () => (await terminal.getCurrentChannel()).split(':')[0];
+			const activeSplit = await splitNumber();
 			await workbench.executeCommand('View: Show Explorer');
 			const focused = await VSBrowser.instance.driver.switchTo().activeElement();
 			expect(await focused.getAttribute('class')).not.contains('xterm-helper-textarea');
 			await terminal.executeCommand(`echo extester'split'`, 5000);
 			// typing into another split would make that split the active one
-			expect(await terminal.getCurrentChannel()).equals(activeSplit);
+			expect(await splitNumber()).equals(activeSplit);
 			await waitForTerminalOutput('extestersplit');
 		});
 

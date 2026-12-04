@@ -88,6 +88,7 @@ const bottomBar = {
 		activeTextArea: By.css('.terminal-wrapper.active .xterm-helper-textarea'),
 		wrapper: By.xpath(`./ancestor::div[contains(concat(' ', normalize-space(@class), ' '), ' terminal-wrapper ')][1]`),
 		promptDecoration: By.css('.terminal-command-decoration.default'),
+		finishedCommandDecoration: By.css('.terminal-command-decoration.success, .terminal-command-decoration.error'),
 		killTerminal: By.xpath(`.//a[@title='Kill Terminal']`),
 		newTerminal: By.xpath(`.//a[starts-with(@title,'New Terminal')]`),
 		tabList: By.className('tabs-list'),

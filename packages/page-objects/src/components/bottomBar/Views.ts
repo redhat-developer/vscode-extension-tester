@@ -15,7 +15,7 @@
  * limitations under the License.
  */
 
-import { error, Key, until, WebElement } from 'selenium-webdriver';
+import { By, error, Key, until, WebElement } from 'selenium-webdriver';
 import { BottomBarPanel, ContentAssist, Workbench } from '../..';
 import { TextView, ChannelView } from './AbstractViews';
 import { ElementWithContextMenu } from '../ElementWithContextMenu';
@@ -135,9 +135,12 @@ export class TerminalView extends ChannelView {
 		const input = await this.getActiveInput();
 		// a terminal without shell integration has no prompt decorations, nothing to wait for there
 		const terminal = timeout === undefined ? undefined : (await input.findElements(TerminalView.locators.TerminalView.wrapper)).at(0);
-		let known = terminal ? await this.getPromptIds(terminal) : [];
+		const locators = TerminalView.locators.TerminalView;
+		let known = terminal ? await this.getDecorationIds(terminal, locators.promptDecoration) : [];
 		// the current prompt is the newest decoration, it stays until the command typed at it finishes
 		let prompt = known.at(-1);
+		// without a prompt, shell integration may start while the command runs, then its finished decoration tells
+		const finished = terminal && prompt === undefined ? await this.getDecorationIds(terminal, locators.finishedCommandDecoration) : [];
 
 		try {
 			await input.clear();
@@ -153,8 +156,14 @@ export class TerminalView extends ChannelView {
 		await this.getWaitHelper().forCondition(
 			async () => {
 				let current: string[];
+				let newlyFinished = false;
 				try {
-					current = await this.getPromptIds(terminal);
+					current = await this.getDecorationIds(terminal, locators.promptDecoration);
+					if (prompt === undefined) {
+						// read after the prompts: a command's finished decoration is drawn before the next prompt
+						const finishedNow = await this.getDecorationIds(terminal, locators.finishedCommandDecoration);
+						newlyFinished = finishedNow.some((id) => !finished.includes(id));
+					}
 				} catch (err) {
 					if (err instanceof error.StaleElementReferenceError) {
 						// the command closed the terminal
@@ -163,8 +172,8 @@ export class TerminalView extends ChannelView {
 					throw err;
 				}
 				if (prompt === undefined) {
-					if (current.length === 0) {
-						// no shell integration
+					if (newlyFinished || current.length === 0) {
+						// the command finished, or there is no shell integration
 						return true;
 					}
 					// shell integration started after the command was typed, follow its first prompt
@@ -184,13 +193,15 @@ export class TerminalView extends ChannelView {
 	}
 
 	/**
-	 * Find the prompt decorations that shell integration draws in a terminal: the current prompt,
-	 * and commands that are running or finished without reporting an exit code.
+	 * Find the command decorations that shell integration draws in a terminal.
+	 * Prompt decorations mark the current prompt, and commands that are running or finished without
+	 * reporting an exit code. Finished decorations mark commands that reported an exit code.
 	 * @param terminal wrapper element of the terminal
+	 * @param locator locator of the decorations
 	 * @returns Promise resolving to the element ids of the decorations, oldest first
 	 */
-	private async getPromptIds(terminal: WebElement): Promise<string[]> {
-		const decorations = await terminal.findElements(TerminalView.locators.TerminalView.promptDecoration);
+	private async getDecorationIds(terminal: WebElement, locator: By): Promise<string[]> {
+		const decorations = await terminal.findElements(locator);
 		return await Promise.all(decorations.map((decoration) => decoration.getId()));
 	}
 
