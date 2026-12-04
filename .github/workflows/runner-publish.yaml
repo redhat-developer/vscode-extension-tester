@@ -1,96 +1,205 @@
+# One-click release of the ExTester Runner extension.
+#
+# Run it from main. It releases the current tip of main: sets packages/extester-runner to the
+# release version, builds and packages the VSIX, commits "chore(extester-runner): release X",
+# tags runner-vX, commits the next X.Y.Z-SNAPSHOT version and pushes both commits and the tag
+# in one atomic push. Only then does it publish to the VS Code Marketplace and Open VSX and
+# create the GitHub release, so a failed build never leaves a tag or a commit behind. If main
+# moved during the run, the push is rejected and nothing is published: start a new run (or use
+# "Re-run all jobs"; both pick up the new tip of main).
+#
+# Running it with the version of an existing runner-vX tag publishes that tag again without new
+# commits. Every publish step skips a target that already has the version, so a release that
+# failed half way (for example on Open VSX) is finished by a new run with that version. A run
+# with an empty version after such a failure is refused, because main has no Runner changes
+# since that tag.
+#
+# The workflow has two jobs:
+# - build runs npm ci, the build and vsce package with a read-only GITHUB_TOKEN and nothing
+#   else: no secrets, no OIDC. It hands over the VSIX and a git bundle with the two commits.
+# - release installs no project dependencies and runs no install scripts. It checks that the
+#   bundled commits only change the Runner's version lines, then pushes with RELEASE_PAT and
+#   publishes with OIDC (id-token: write is granted to this job only).
+#
+# Keep this file name: the Marketplace and Open VSX trusted publishing policies name it.
+
 name: 🚀 Publish ExTester Runner
 
 on:
   workflow_dispatch:
     inputs:
-      tag:
-        description: "Version tag to publish (runner-vX.X.X)"
-        required: true
-      skipPublish:
-        description: "Skip publish into marketplaces"
-        default: false
-        type: boolean
-      skipPackageJsonMatch:
-        description: "Skip tag validation with package.json (testing)"
+      version:
+        description: "Version to release (e.g. 1.1.0). Empty: the current X.Y.Z-SNAPSHOT version without -SNAPSHOT. The version of an existing runner-vX tag publishes that tag again."
+        required: false
+        type: string
+      next_version:
+        description: "Next development version (e.g. 1.2.0). Empty: next minor. -SNAPSHOT is added."
+        required: false
+        type: string
+      skip_publish:
+        description: "Dry-run: build, package and commit in the runner, but push and publish nothing (works from any branch)"
         default: false
         type: boolean
       draft:
-        description: "Publish GH release as draft"
+        description: "Create the GitHub Release as a draft"
         default: false
         type: boolean
 
 permissions:
-  contents: write
+  contents: read
+
+concurrency:
+  group: runner-release
+  cancel-in-progress: false
+
+env:
+  RUNNER_DIR: packages/extester-runner
+  EXTENSION_ID: redhat.extester-runner
+  RELEASE_BRANCH: runner-release
+  RELEASE_COMMIT_RE: '^chore\(extester-runner\): (release|next development iteration)'
+  # ovsx is not in the lockfile (it would pull in a large dependency tree), so it is pinned here.
+  OVSX_VERSION: 1.4.0
+  DRY_RUN: ${{ github.event.inputs.skip_publish == 'true' }}
 
 jobs:
-  build-and-publish:
+  build:
     runs-on: ubuntu-latest
     permissions:
-      contents: write # create the GitHub release
-      id-token: write # OIDC trusted publishing
+      contents: read
     timeout-minutes: 20
+    outputs:
+      version: ${{ steps.resolve.outputs.version }}
+      tag: ${{ steps.resolve.outputs.tag }}
+      mode: ${{ steps.resolve.outputs.mode }}
+      next_version: ${{ steps.resolve.outputs.next_version }}
+      base: ${{ steps.resolve.outputs.base }}
 
     steps:
-      - name: 🔖 Show input tag
-        env:
-          INPUT_TAG: ${{ github.event.inputs.tag }}
-        run: echo "Publishing version ${INPUT_TAG}"
-
       - name: 👷🏻 Checkout Repository
         uses: actions/checkout@v7
         with:
           fetch-depth: 0
-
-      - name: ✅ Verify Git tag exists
-        env:
-          INPUT_TAG: ${{ github.event.inputs.tag }}
-        run: |
-          git fetch --tags
-          if ! git rev-parse "refs/tags/${INPUT_TAG}" >/dev/null 2>&1; then
-            echo "❌ Tag '${INPUT_TAG}' does not exist!"
-            exit 1
-          fi
-
-      - name: ✅ Validate and extract tag
-        env:
-          INPUT_TAG: ${{ github.event.inputs.tag }}
-        run: |
-          TAG="${INPUT_TAG}"
-          if [[ ! "$TAG" =~ ^runner-v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
-            echo "❌ Invalid tag format: $TAG. Use format like 'runner-v1.2.3'"
-            exit 1
-          fi
-          echo "TAG=$TAG" >> $GITHUB_ENV
-          echo "VERSION=${TAG#runner-v}" >> $GITHUB_ENV
-
-      - name: 📌 Check out the tagged commit
-        # Build and publish the tree the tag points to, not the branch head the workflow was dispatched from.
-        run: |
-          git checkout --quiet --detach "refs/tags/${TAG}"
-          echo "Building $(git rev-parse --short HEAD): $(git log -1 --format=%s)"
-
-      - name: ✅ Ensure tag matches package.json version
-        if: ${{ github.event.inputs.skipPackageJsonMatch != 'true' }}
-        working-directory: packages/extester-runner
-        run: |
-          PKG_VERSION=$(node -p "require('./package.json').version")
-          TAG_VERSION=${VERSION}
-          echo "Package version: $PKG_VERSION"
-          echo "Input tag version: $TAG_VERSION"
-          if [ "$PKG_VERSION" != "$TAG_VERSION" ]; then
-            echo "❌ Tag version ($TAG_VERSION) does not match package.json version ($PKG_VERSION)!"
-            exit 1
-          fi
+          persist-credentials: false
 
       - name: ⚙️ Set up Node.js
         uses: actions/setup-node@v7
         with:
           node-version: lts/*
 
-      - name: 📦 Install tools
+      - name: ✅ Resolve versions
+        id: resolve
+        env:
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+          INPUT_NEXT_VERSION: ${{ github.event.inputs.next_version }}
+          REF: ${{ github.ref }}
         run: |
-          npm install -g @vscode/vsce ovsx
-          sudo apt-get install -y gh
+          set -euo pipefail
+
+          # Publishing only from main's copy of this workflow.
+          if [[ "$DRY_RUN" != "true" && "$REF" != "refs/heads/main" ]]; then
+            echo "::error::Releases and republishes run from main only (this run is on ${REF}). Use the dry-run option to try it on another branch."
+            exit 1
+          fi
+
+          git fetch --quiet --tags --force origin
+          if [[ "$REF" == "refs/heads/main" ]]; then
+            # Release the current tip of main, not the commit the run was started on, so a
+            # new run after a rejected push picks up commits merged meanwhile.
+            git fetch --quiet origin main
+            git checkout --quiet --detach FETCH_HEAD
+          fi
+          BASE=$(git rev-parse HEAD)
+          echo "Starting from $(git rev-parse --short HEAD): $(git log -1 --format=%s)"
+          # Keep this version's release scripts; a republish checks out an older tree.
+          mkdir -p "${RUNNER_TEMP}/release-scripts"
+          cp .github/scripts/generate-changelog.mjs .github/scripts/set-runner-version.mjs "${RUNNER_TEMP}/release-scripts/"
+
+          SEMVER_RE='^[0-9]+\.[0-9]+\.[0-9]+$'
+          CURRENT=$(node -p "require('./${RUNNER_DIR}/package.json').version")
+          VERSION="${INPUT_VERSION#runner-v}"
+          VERSION="${VERSION#v}"
+          VERSION="${VERSION:-${CURRENT%-SNAPSHOT}}"
+          if [[ ! "$VERSION" =~ $SEMVER_RE ]]; then
+            echo "::error::Invalid version '${VERSION}'. Expected X.Y.Z."
+            exit 1
+          fi
+          TAG="runner-v${VERSION}"
+          NEXT=""
+
+          if git rev-parse --quiet --verify "refs/tags/${TAG}" >/dev/null; then
+            MODE=republish
+          else
+            MODE=release
+            PREV_TAG=$(git tag --list 'runner-v*' --sort=-v:refname | head -n 1)
+            if [[ -n "$PREV_TAG" ]]; then
+              PREV="${PREV_TAG#runner-v}"
+              if [[ "$(printf '%s\n%s\n' "$PREV" "$VERSION" | sort -V | tail -n 1)" != "$VERSION" ]]; then
+                echo "::error::Version ${VERSION} is older than the latest release ${PREV}."
+                exit 1
+              fi
+            fi
+
+            # Refuse an empty release, typically a run with an empty version after a release
+            # that was pushed but failed to publish somewhere.
+            BASE_TAG=$(git tag --merged HEAD --list 'runner-v*' --sort=-v:refname | head -n 1)
+            if [[ -n "$BASE_TAG" ]]; then
+              CHANGES=$(git log --format=%s "${BASE_TAG}..HEAD" -- "$RUNNER_DIR" | grep -cvE "$RELEASE_COMMIT_RE" || true)
+              if [[ "$CHANGES" == "0" ]]; then
+                echo "::error::No Runner changes since ${BASE_TAG}, so ${VERSION} would be an empty release. To finish a release of ${BASE_TAG#runner-v} that failed to publish, run again with version ${BASE_TAG#runner-v}."
+                exit 1
+              fi
+              echo "${CHANGES} Runner commits since ${BASE_TAG}"
+            fi
+
+            NEXT="${INPUT_NEXT_VERSION%-SNAPSHOT}"
+            if [[ -z "$NEXT" ]]; then
+              IFS=. read -r MAJOR MINOR _ <<< "$VERSION"
+              NEXT="${MAJOR}.$((MINOR + 1)).0"
+            fi
+            if [[ ! "$NEXT" =~ $SEMVER_RE ]]; then
+              echo "::error::Invalid next version '${NEXT}'. Expected X.Y.Z."
+              exit 1
+            fi
+            if [[ "$NEXT" == "$VERSION" || "$(printf '%s\n%s\n' "$VERSION" "$NEXT" | sort -V | tail -n 1)" != "$NEXT" ]]; then
+              echo "::error::Next version ${NEXT} must be newer than ${VERSION}."
+              exit 1
+            fi
+            NEXT="${NEXT}-SNAPSHOT"
+          fi
+
+          {
+            echo "VERSION=${VERSION}"
+            echo "TAG=${TAG}"
+            echo "MODE=${MODE}"
+            echo "NEXT_VERSION=${NEXT}"
+            echo "VSIX=extester-runner-${VERSION}.vsix"
+          } >> "$GITHUB_ENV"
+          {
+            echo "version=${VERSION}"
+            echo "tag=${TAG}"
+            echo "mode=${MODE}"
+            echo "next_version=${NEXT}"
+            echo "base=${BASE}"
+          } >> "$GITHUB_OUTPUT"
+          echo "Current: ${CURRENT}, release: ${VERSION} (${TAG}), mode: ${MODE}, next: ${NEXT:-n/a}, dry-run: ${DRY_RUN}"
+
+      - name: 📌 Check out the existing tag
+        if: env.MODE == 'republish'
+        run: |
+          git checkout --quiet --detach "refs/tags/${TAG}"
+          echo "Building $(git rev-parse --short HEAD): $(git log -1 --format=%s)"
+          PKG_VERSION=$(node -p "require('./${RUNNER_DIR}/package.json').version")
+          if [[ "$PKG_VERSION" != "$VERSION" ]]; then
+            echo "::error::Tag ${TAG} has version ${PKG_VERSION} in ${RUNNER_DIR}/package.json, not ${VERSION}."
+            exit 1
+          fi
+
+      - name: 🔖 Set the release version
+        if: env.MODE == 'release'
+        env:
+          RUNNER_VERSION: ${{ env.VERSION }}
+        # Edits only the Runner's package.json and its lockfile entry, independent of the npm version.
+        run: node "${RUNNER_TEMP}/release-scripts/set-runner-version.mjs"
 
       - name: 🔧 Install deps and build
         run: |
@@ -98,119 +207,205 @@ jobs:
           npm run build
 
       - name: 🛠 Package extension
-        working-directory: packages/extester-runner
+        working-directory: ${{ env.RUNNER_DIR }}
         run: |
-          vsce package -o extester-runner-${VERSION}.vsix
-          vsce ls extester-runner-${VERSION}.vsix
+          VSCE="${GITHUB_WORKSPACE}/node_modules/.bin/vsce"
+          "$VSCE" package -o "${RUNNER_TEMP}/${VSIX}"
+          "$VSCE" ls "${RUNNER_TEMP}/${VSIX}"
 
-      - name: 📝 Generate changelog
-        working-directory: packages/extester-runner
+      - name: 📌 Commit the release, tag it and start the next version
+        if: env.MODE == 'release'
         run: |
-          PREV_TAG=$(git tag --list "runner-v*" --sort=-creatordate | grep -v "$TAG" | head -n 1)
-          echo "Comparing changes from $PREV_TAG to $TAG"
+          set -euo pipefail
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
 
-          if [ -z "$PREV_TAG" ]; then
-            LOG=$(git log "$TAG" --reverse --pretty='format:%s by **%aN** in %H' -- .)
-            [ -z "$LOG" ] && LOG=$(git log --reverse --pretty='format:%s by **%aN** in %H' -- .)
-          else
-            LOG=$(git log "$PREV_TAG..$TAG" --pretty='format:%s by **%aN** in %H' -- .)
-          fi
+          git add "${RUNNER_DIR}/package.json" package-lock.json
+          git commit --signoff -m "chore(extester-runner): release ${VERSION}"
+          git tag -a "$TAG" -m "ExTester Runner ${VERSION}"
 
-          if [ -z "$LOG" ]; then
-            LOG="Initial release (first tag)"
-          fi
+          RUNNER_VERSION="$NEXT_VERSION" node "${RUNNER_TEMP}/release-scripts/set-runner-version.mjs"
+          git add "${RUNNER_DIR}/package.json" package-lock.json
+          git commit --signoff -m "chore(extester-runner): next development iteration ${NEXT_VERSION}"
+          git log --stat -2
 
-          # Conventional Commits mark a breaking change with "!" before the colon,
-          # e.g. "feat(extester-runner)!: ...". Those go to the Breaking section only.
-          BREAKING_RE='^[a-z]+(\([^)]*\))?!:'
+          # Hand the commits and the tag to the release job.
+          git branch --force "$RELEASE_BRANCH" HEAD
+          git bundle create "${RUNNER_TEMP}/release.bundle" "$RELEASE_BRANCH" "refs/tags/${TAG}" "^$(git rev-parse HEAD~2)"
 
-          format_breaking_section() {
-            local content
-            content=$(echo "$LOG" | grep -E "$BREAKING_RE" || true)
-            if [[ -n "$content" ]]; then
-              echo "### ⚠️ Breaking"
-              echo "$content"
-              echo
-            fi
-          }
-
-          format_section() {
-            local pattern="$1"
-            local title="$2"
-            local content
-            content=$(echo "$LOG" | grep -vE "$BREAKING_RE" | grep -iE "$pattern" || true)
-            if [[ -n "$content" ]]; then
-              echo "### $title"
-              echo "$content"
-              echo
-            fi
-          }
-
-          format_other_section() {
-            local title="🧼 Other Changes"
-            local content
-            content=$(echo "$LOG" | grep -vE "$BREAKING_RE" | grep -vE "^(feat|feature|fix|test|chore|refactor|internal|ci|docs|deps|dependencies|build)" || true)
-            if [[ -n "$content" ]]; then
-              echo "### $title"
-              echo "$content"
-              echo
-            fi
-          }
-
-          {
-            echo "## What's Changed"
-            format_breaking_section
-            format_section '^feat|^feature' "🚀 Features"
-            format_section '^fix' "🚫 Bugs"
-            format_section '^test' "🔎 Tests"
-            format_section '^chore|^refactor|^internal|^ci|^docs' "🔧 Maintenance"
-            format_section '^deps|^dependencies|^build' "📦 Dependencies"
-            format_other_section
-          } > CHANGELOG.md
-
-          echo "Generated CHANGELOG.md"
-          cat CHANGELOG.md
-
-      - name: 🚀 Publish to VS Code Marketplace
-        if: ${{ github.event.inputs.skipPublish != 'true' }}
-        working-directory: packages/extester-runner
-        run: |
-          vsce publish --oidc \
-            --packagePath extester-runner-${VERSION}.vsix
-
-      - name: 🚀 Publish to Open VSX Registry
-        if: ${{ github.event.inputs.skipPublish != 'true' }}
-        working-directory: packages/extester-runner
-        run: |
-          ovsx publish --trusted-publishing extester-runner-${VERSION}.vsix
-
-      - name: 📣 Add summary
-        if: ${{ github.event.inputs.skipPublish != 'true' }}
-        run: |
-          echo "#### ✅ Published \`extester-runner-${VERSION}.vsix\` to VS Code Marketplace" >> $GITHUB_STEP_SUMMARY
-          echo "#### ✅ Published \`extester-runner-${VERSION}.vsix\` to Open VSX Registry" >> $GITHUB_STEP_SUMMARY
-
-      - name: 💾 Upload VSIX
+      - name: 💾 Upload VSIX and release commits
+        # Kept even if a publish step fails, for a manual upload or a look at what was built.
         uses: actions/upload-artifact@v7
         with:
-          name: extester-runner-${{ env.VERSION }}.vsix
-          path: packages/extester-runner/extester-runner-${{ env.VERSION }}.vsix
+          name: ${{ env.VSIX }}
+          path: |
+            ${{ runner.temp }}/${{ env.VSIX }}
+            ${{ runner.temp }}/release.bundle
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # push the release commits and tag, create the GitHub release
+      id-token: write # OIDC trusted publishing (Marketplace, Open VSX)
+    timeout-minutes: 20
+    env:
+      VERSION: ${{ needs.build.outputs.version }}
+      TAG: ${{ needs.build.outputs.tag }}
+      MODE: ${{ needs.build.outputs.mode }}
+      NEXT_VERSION: ${{ needs.build.outputs.next_version }}
+      VSIX: extester-runner-${{ needs.build.outputs.version }}.vsix
+      BASE: ${{ needs.build.outputs.base }}
+
+    steps:
+      - name: 👷🏻 Checkout the commit the build started from
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.build.outputs.base }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: ⚙️ Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+
+      - name: 📥 Download VSIX and release commits
+        uses: actions/download-artifact@v8
+        with:
+          name: ${{ env.VSIX }}
+          path: ${{ runner.temp }}/build
+
+      - name: ✅ Check the release commits
+        run: |
+          set -euo pipefail
+          git fetch --quiet --tags --force origin
+          mkdir -p "${RUNNER_TEMP}/release-scripts"
+          cp .github/scripts/generate-changelog.mjs "${RUNNER_TEMP}/release-scripts/"
+
+          if [[ "$MODE" == "republish" ]]; then
+            git checkout --quiet --detach "refs/tags/${TAG}"
+            exit 0
+          fi
+
+          # Push only what the release needs: exactly the two version commits on the build's base.
+          git fetch --quiet "${RUNNER_TEMP}/build/release.bundle" \
+            "refs/heads/${RELEASE_BRANCH}:refs/heads/${RELEASE_BRANCH}" "refs/tags/${TAG}:refs/tags/${TAG}"
+          fail() {
+            local message="$1"
+            echo "::error::${message}"
+            exit 1
+          }
+          [[ "$(git rev-list --count "${BASE}..${RELEASE_BRANCH}")" == "2" ]] || fail "Expected exactly 2 commits on top of ${BASE}."
+          [[ "$(git rev-parse "${RELEASE_BRANCH}~2")" == "$BASE" ]] || fail "The release commits are not based on ${BASE}."
+          [[ "$(git rev-parse "refs/tags/${TAG}^{commit}")" == "$(git rev-parse "${RELEASE_BRANCH}~1")" ]] || fail "${TAG} does not point at the release commit."
+          EXPECTED=$(printf '1 1 package-lock.json\n1 1 %s/package.json' "$RUNNER_DIR")
+          for COMMIT in "${RELEASE_BRANCH}~1" "$RELEASE_BRANCH"; do
+            [[ "$(git show --numstat --format= "$COMMIT" | awk '{print $1, $2, $3}')" == "$EXPECTED" ]] ||
+              fail "$(git log -1 --format=%s "$COMMIT") changes more than the Runner's version lines."
+          done
+          version_at() {
+            local commit="$1"
+            git show "${commit}:${RUNNER_DIR}/package.json" | jq -r .version
+          }
+          [[ "$(version_at "${RELEASE_BRANCH}~1")" == "$VERSION" ]] || fail "The release commit does not set ${VERSION}."
+          [[ "$(version_at "$RELEASE_BRANCH")" == "$NEXT_VERSION" ]] || fail "The next commit does not set ${NEXT_VERSION}."
+          git log --oneline -3 "$RELEASE_BRANCH"
+          git checkout --quiet --detach "refs/tags/${TAG}"
+
+      - name: 📝 Generate changelog
+        run: node "${RUNNER_TEMP}/release-scripts/generate-changelog.mjs" --runner
+
+      - name: 🚀 Push commits and tag
+        if: env.MODE == 'release' && env.DRY_RUN != 'true'
+        env:
+          # A token that may push to the protected main branch, as in auto-release.yml.
+          PUSH_TOKEN: ${{ secrets.RELEASE_PAT }}
+        run: |
+          if [[ -z "$PUSH_TOKEN" ]]; then
+            echo "::error::The RELEASE_PAT secret is not set."
+            exit 1
+          fi
+          AUTH=$(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)
+          echo "::add-mask::${AUTH}"
+          # Passed through the environment for this one command: not in .git/config, not on the
+          # command line; no hooks run. Atomic: if main moved during the run, nothing is pushed
+          # and nothing is published.
+          GIT_CONFIG_COUNT=2 \
+          GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" \
+          GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${AUTH}" \
+          GIT_CONFIG_KEY_1="core.hooksPath" \
+          GIT_CONFIG_VALUE_1="/dev/null" \
+            git push --atomic origin "refs/heads/${RELEASE_BRANCH}:refs/heads/main" "refs/tags/${TAG}"
+
+      - name: 📦 Install publish tools
+        if: env.DRY_RUN != 'true'
+        run: |
+          # Pinned versions, without install scripts, outside the repository.
+          VSCE_VERSION=$(jq -r '.packages["node_modules/@vscode/vsce"].version' package-lock.json)
+          mkdir -p "${RUNNER_TEMP}/tools"
+          npm install --prefix "${RUNNER_TEMP}/tools" --ignore-scripts --no-audit --no-fund \
+            "@vscode/vsce@${VSCE_VERSION}" "ovsx@${OVSX_VERSION}"
+          echo "${RUNNER_TEMP}/tools/node_modules/.bin" >> "$GITHUB_PATH"
+
+      - name: 🚀 Publish to VS Code Marketplace
+        if: env.DRY_RUN != 'true'
+        run: |
+          set -euo pipefail
+          if vsce show "$EXTENSION_ID" --json | jq -e --arg v "$VERSION" '.versions | any(.version == $v)' >/dev/null; then
+            echo "⏭️ ${EXTENSION_ID}@${VERSION} is already on the VS Code Marketplace"
+            echo "#### ⏭️ \`${VSIX}\` was already on the VS Code Marketplace" >> "$GITHUB_STEP_SUMMARY"
+          else
+            vsce publish --oidc --packagePath "${RUNNER_TEMP}/build/${VSIX}"
+            echo "#### ✅ Published \`${VSIX}\` to the VS Code Marketplace" >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: 🚀 Publish to Open VSX Registry
+        if: env.DRY_RUN != 'true'
+        run: |
+          if curl -sfo /dev/null "https://open-vsx.org/api/${EXTENSION_ID/.//}/${VERSION}"; then
+            echo "⏭️ ${EXTENSION_ID}@${VERSION} is already on Open VSX"
+            echo "#### ⏭️ \`${VSIX}\` was already on Open VSX" >> "$GITHUB_STEP_SUMMARY"
+          else
+            ovsx publish --trusted-publishing "${RUNNER_TEMP}/build/${VSIX}"
+            echo "#### ✅ Published \`${VSIX}\` to Open VSX" >> "$GITHUB_STEP_SUMMARY"
+          fi
 
       - name: 🚀 Publish GitHub Release
-        working-directory: packages/extester-runner
+        if: env.DRY_RUN != 'true'
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+          DRAFT: ${{ github.event.inputs.draft }}
         run: |
-          if [ "${{ github.event.inputs.draft }}" == "true" ]; then
-            echo "Publishing release as draft..."
-            gh release create "$TAG" --draft \
-              --title "ExTester Runner - Preview (v${VERSION})" \
-              --notes-file CHANGELOG.md \
-              extester-runner-${VERSION}.vsix
-          else
-            echo "Publishing release as a regular release..."
-            gh release create "$TAG" \
-              --title "ExTester Runner - Preview (v${VERSION})" \
-              --notes-file CHANGELOG.md \
-              extester-runner-${VERSION}.vsix
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "⏭️ GitHub release ${TAG} already exists"
+            exit 0
           fi
+          ARGS=()
+          if [[ "$DRAFT" == "true" ]]; then
+            ARGS+=(--draft)
+          fi
+          gh release create "$TAG" "${ARGS[@]}" \
+            --verify-tag \
+            --title "ExTester Runner v${VERSION}" \
+            --notes-file "${RUNNER_DIR}/CHANGELOG.md" \
+            "${RUNNER_TEMP}/build/${VSIX}"
+          echo "#### ✅ Created GitHub release \`${TAG}\`" >> "$GITHUB_STEP_SUMMARY"
+
+      - name: 📣 Add summary
+        if: always()
+        run: |
+          {
+            echo "### ExTester Runner ${VERSION:-?} (${MODE:-?})"
+            if [[ "$DRY_RUN" == "true" ]]; then
+              echo "Dry-run: nothing was pushed or published. The VSIX is attached to this run."
+            fi
+            if [[ -n "${NEXT_VERSION:-}" ]]; then
+              echo "Next development version: \`${NEXT_VERSION}\`"
+            fi
+            if [[ -f "${RUNNER_DIR}/CHANGELOG.md" ]]; then
+              echo
+              cat "${RUNNER_DIR}/CHANGELOG.md"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"

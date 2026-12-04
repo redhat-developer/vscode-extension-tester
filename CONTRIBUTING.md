@@ -102,13 +102,9 @@ When the automated workflow creates a version update PR:
 
 - [ ] Check all related PR's were merged and the `Main CI` is green
 
-1. Execute `npm run version`
-   - [ ] commit changes and open new PR
-   - [ ] wait for PR is approved and merged
-   - [ ] after merge, wait until `Main CI` is green
-2. Execute `npm run publish`
-   - [ ] create and push new `vX.X.X` tag
-   - [ ] create a new GitHub [release](../../releases) from a new `vX.X.X` tag (with generated release notes)
+1. Run the [🚀 Publish ExTester](../../actions/workflows/auto-release.yml) workflow from `main` with the new versions of the packages to release.
+   - it bumps the versions, commits `chore(release): Publish X.Y.Z`, publishes to npm, pushes the `vX.Y.Z` tags and creates the GitHub release with generated notes
+   - use the dry-run option first to check the changelog
 
 ### Post publish tasks
 
@@ -117,6 +113,18 @@ When the automated workflow creates a version update PR:
   - [ ] Merge PR's opened by Dependabot
   - [ ] Check Main CI build is green
 - _(optional)_ Spread a message about new release using IM tools, mailing lists and social media
+
+## Release new ExTester Runner version
+
+- [ ] Check all related PR's were merged and the `Main CI` is green
+
+1. Run the [🚀 Publish ExTester Runner](../../actions/workflows/runner-publish.yaml) workflow from `main`.
+   - leave `version` empty to release the current `X.Y.Z-SNAPSHOT` version without `-SNAPSHOT`, or type another version
+   - leave `next_version` empty to continue with the next minor `-SNAPSHOT` version
+   - the workflow releases the current tip of `main`: it commits `chore(extester-runner): release X.Y.Z`, tags `runner-vX.Y.Z`, commits the next `-SNAPSHOT` version, pushes both commits and the tag, publishes to the VS Code Marketplace and Open VSX and creates the GitHub release with the VSIX
+   - use the dry-run option to check the changelog and the VSIX without pushing or publishing anything
+2. If a publish step failed after the push, start a new run with `version` set to that release. It publishes the existing tag again and skips the targets that already have it. A run with an empty `version` is refused then, because there are no Runner changes since that tag.
+3. If the push was rejected because `main` moved during the run, start a new run (or use **Re-run all jobs**): it releases the new tip of `main`.
 
 ## DCO
 
