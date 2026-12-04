@@ -348,3 +348,4 @@ export function loadCodeVersion(version: string | undefined): string {
 }
 
 export { type CustomPageObjectsOptions } from './util/codeUtil';
+export type { DomSnippet, FailureEnvironment, FailureReport, FailureSummary, FailureSummaryEntry } from './suite/failureReport';

@@ -15,9 +15,10 @@ title: ExTester Runner
 
 ExTester Runner is a VS Code extension that runs and manages the UI tests of a VS Code extension written with ExTester, without leaving VS Code.
 
-It adds your tests to VS Code's built-in **Testing** view, under the **ExTester** test controller, and two views below the test tree in the same sidebar:
+It adds your tests to VS Code's built-in **Testing** view, under the **ExTester** test controller, and three views below the test tree in the same sidebar:
 
 - **Screenshots**: the screenshots ExTester takes of failed tests, one folder per run
+- **Reports**: the [JSON failure reports](/vscode-extension-tester/guides/failure-reports/) of failed tests and hooks, one folder per run with `failures.json` listing them
 - **Logs**: the log files of the test runs
 
 ## How it Works
@@ -49,13 +50,13 @@ It adds your tests to VS Code's built-in **Testing** view, under the **ExTester*
 
    The results come from a small hook that the Runner preloads into the `extest` process with `NODE_OPTIONS`. It listens to Mocha's events and copies the output to a temporary file that the Runner reads during the run. It does not change how the tests run. A test that runs more than once, for example one `it` in a loop, shows as one test in the tree: it fails if any of its runs failed, with the error of each failed run. A failed `after` hook (`suiteTeardown` in TDD) fails its suite, and a failed `afterEach` hook (`teardown` in TDD) fails the test it ran for. A test whose title the parser cannot match to the run, for example a title computed by a function, is shown as skipped and its result is in the output.
 
-4. **Logs and Screenshots Management**
-   - The **Screenshots** and **Logs** views refresh when files are created, deleted or modified during a run
-   - Displays screenshots and logs sorted newest-first so the latest run is always at the top
+4. **Logs, Screenshots and Reports Management**
+   - The **Screenshots**, **Reports** and **Logs** views refresh when files are created, deleted or modified during a run
+   - Displays screenshots, reports and logs sorted newest-first so the latest run is always at the top
    - Timestamp-named run folders show a human-readable date/time label (e.g. `Jan 15, 2025, 14:30:22`) with the raw folder name as secondary text
-   - **Clear all** — removes the entire contents of the Logs or Screenshots directory in one click (with confirmation)
+   - **Clear all** — removes the entire contents of the Logs, Screenshots or Reports directory in one click (with confirmation)
    - **Delete individual item** — removes a single file or folder from either view (inline trash icon or right-click > Delete, with confirmation)
-   - **Reveal in File Explorer** — opens the Logs or Screenshots root directory, or any individual item, in the OS file manager (Finder on macOS, Explorer on Windows)
+   - **Reveal in File Explorer** — opens the Logs, Screenshots or Reports root directory, or any individual item, in the OS file manager (Finder on macOS, Explorer on Windows)
 
 ### Configuration
 
@@ -149,7 +150,7 @@ The Runner then reads that file and passes it to `extest setup-and-run` with `--
 
 #### Multi-root workspaces
 
-In a multi-root workspace, each root has its own `extester.config.json` (or `extesterRunner.configFile` folder setting). Test discovery and the test runs use the configuration of the root that owns the tests, and run `extest` in that root. Running all tests runs the tests of each root separately, one root after another, and labels each task with the root name. Nested files are not discovered. The Logs and Screenshots views and their commands keep using the configuration of the first workspace folder.
+In a multi-root workspace, each root has its own `extester.config.json` (or `extesterRunner.configFile` folder setting). Test discovery and the test runs use the configuration of the root that owns the tests, and run `extest` in that root. Running all tests runs the tests of each root separately, one root after another, and labels each task with the root name. Nested files are not discovered. The Logs, Screenshots and Reports views and their commands keep using the configuration of the first workspace folder.
 
 #### Migrating from workspace settings
 

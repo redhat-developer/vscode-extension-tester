@@ -16,6 +16,7 @@
  */
 
 import * as vscode from 'vscode';
+import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as os from 'node:os';
 import { Logger } from '../logger/logger';
@@ -142,4 +143,54 @@ export abstract class ResourceTreeProvider<T extends ResourceTreeItem> implement
 
 	/** Public alias required by the {@link ResourceProvider} interface used in command handlers. */
 	abstract resolveRootPath(): string;
+
+	/**
+	 * Lists a folder of the view: the root folder, newest first, or a folder of it, folders first and
+	 * then by name.
+	 *
+	 * @param element - The folder to list, or undefined for the root folder.
+	 * @param placeholder - Label of the item shown in an empty or missing folder.
+	 * @param create - Creates the item of a file or folder, or of the placeholder when `filePath` is empty.
+	 */
+	protected async listFolder(element: T | undefined, placeholder: string, create: (label: string, filePath: string, isDir: boolean) => T): Promise<T[]> {
+		const dirPath = element ? element.filePath : this.resolveRootPath();
+
+		if (!fs.existsSync(dirPath)) {
+			this.logger.debug(`Directory does not exist: ${dirPath}`);
+			// An empty view shows its welcome content; an empty folder shows a placeholder.
+			return element ? [create(placeholder, '', false)] : [];
+		}
+
+		const files = await fs.promises.readdir(dirPath);
+
+		if (files.length === 0) {
+			// An empty view shows its welcome content; an empty folder shows a placeholder.
+			return element ? [create(placeholder, '', false)] : [];
+		}
+
+		const stats = await Promise.all(
+			files.map(async (file) => {
+				const fullPath = path.join(dirPath, file);
+				return { file, fullPath, stat: await fs.promises.stat(fullPath) };
+			}),
+		);
+		const itemsWithStat = stats
+			.filter(({ stat }) => stat.isDirectory() || stat.isFile())
+			.map(({ file, fullPath, stat }) => ({ item: create(file, fullPath, stat.isDirectory()), mtime: stat.mtimeMs }));
+
+		if (!element) {
+			// Root level: sort newest-first by mtime.
+			itemsWithStat.sort((a, b) => b.mtime - a.mtime);
+		} else {
+			// Nested level: directories first, then alphabetical.
+			itemsWithStat.sort((a, b) => {
+				if (a.item.isDir !== b.item.isDir) {
+					return a.item.isDir ? -1 : 1;
+				}
+				return String(a.item.label).localeCompare(String(b.item.label));
+			});
+		}
+
+		return itemsWithStat.map((x) => x.item);
+	}
 }

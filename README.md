@@ -33,7 +33,7 @@ ExTester runs [Selenium WebDriver](https://www.npmjs.com/package/selenium-webdri
 - **Installs your extension** into that instance, optionally together with the extensions it depends on.
 - **Page Object API** for the activity bar, side bar, editors, bottom panel, status bar, title bar, dialogs, notifications, web views and more.
 - **Mocha and TypeScript** — tests are ordinary Mocha suites with full type definitions.
-- **Screenshots of failed tests** out of the box, and code coverage with a single flag.
+- **Screenshots and machine-readable JSON reports of failed tests** out of the box, and code coverage with a single flag.
 - **Custom page objects and locators** to cover your own extension's UI.
 - **CLI and API** — run from an npm script with `extest`, or drive the same steps from your own code.
 
@@ -102,7 +102,7 @@ The full documentation is at [redhat-developer.github.io/vscode-extension-tester
 - [Writing Simple Tests](https://redhat-developer.github.io/vscode-extension-tester/getting-started/writing-simple-tests/)
 - [Test Setup](https://redhat-developer.github.io/vscode-extension-tester/guides/test-setup/) — CLI commands, environment variables and `extester.config.json`
 - [Mocha Configuration](https://redhat-developer.github.io/vscode-extension-tester/guides/mocha-configuration/)
-- [Debugging Tests](https://redhat-developer.github.io/vscode-extension-tester/guides/debugging-tests/), [Taking Screenshots](https://redhat-developer.github.io/vscode-extension-tester/guides/taking-screenshots/) and [Code Coverage](https://redhat-developer.github.io/vscode-extension-tester/guides/code-coverage/)
+- [Debugging Tests](https://redhat-developer.github.io/vscode-extension-tester/guides/debugging-tests/), [Taking Screenshots](https://redhat-developer.github.io/vscode-extension-tester/guides/taking-screenshots/), [Failure Reports](https://redhat-developer.github.io/vscode-extension-tester/guides/failure-reports/) and [Code Coverage](https://redhat-developer.github.io/vscode-extension-tester/guides/code-coverage/)
 - [Custom Page Objects](https://redhat-developer.github.io/vscode-extension-tester/guides/custom-page-objects/)
 - [Page Object Reference](https://redhat-developer.github.io/vscode-extension-tester/objects/)
 

@@ -304,6 +304,15 @@ describe('screenshotsReport', () => {
 	it('does not advertise an empty screenshots folder', () => {
 		assert.match(screenshotsReport(dir), /No screenshots of failures were captured/);
 	});
+
+	it('points to the summary of the failure reports after a blank line', () => {
+		fs.writeFileSync(path.join(dir, 'failed test.png'), '');
+		const summary = path.join(dir, 'failures.json');
+		assert.strictEqual(
+			screenshotsReport(dir, summary),
+			`INFO: Screenshots of failures can be found in: ${dir}\n\nINFO: Machine-readable reports of failures are listed in: ${summary}`,
+		);
+	});
 });
 
 describe('VSBrowser.quit without a session', () => {

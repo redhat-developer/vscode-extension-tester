@@ -18,6 +18,7 @@
 import type { AsyncFunc, Context, Done, Func, Hook, Runnable, Suite } from 'mocha';
 import sanitize from 'sanitize-filename';
 import { VSBrowser } from '../browser';
+import { activeFailureReports, fitFileName } from './failureReport';
 
 /** A hook callback: it takes Mocha's `done`, or returns nothing or a promise. */
 export type HookCallback = Func | AsyncFunc;
@@ -66,8 +67,27 @@ export function takeScreenshotsOfFailedHooks(suite: Suite): void {
 	suite.on(SUITE_EVENT, (child: Suite) => takeScreenshotsOfFailedHooks(child));
 }
 
+/** The event by which a Mocha suite reports a test added to it. */
+const TEST_EVENT = 'test';
+
 /**
- * Wraps a hook callback so that a screenshot is taken when it fails, before Mocha goes on. The
+ * Takes a screenshot, and captures the failure for its report, when a test of the suite, or of a
+ * suite added to it later, fails: inside the test, before any `afterEach` hook cleans up what the
+ * test left on the screen. Tests added before this call are left as they are.
+ *
+ * @param suite The suite, usually Mocha's root suite before the test files are loaded.
+ */
+export function takeScreenshotsOfFailedTests(suite: Suite): void {
+	suite.on(TEST_EVENT, (test: Runnable) => {
+		if (test.fn) {
+			test.fn = withScreenshot(test.fn);
+		}
+	});
+	suite.on(SUITE_EVENT, (child: Suite) => takeScreenshotsOfFailedTests(child));
+}
+
+/**
+ * Wraps a hook or test callback so that a screenshot is taken when it fails, before Mocha goes on. The
  * wrapper has the same `this` and takes `done` when the callback does, so Mocha runs it as it runs
  * the callback, and `this.timeout()` and `this.skip()` work as usual. Skipping takes no screenshot.
  *
@@ -88,7 +108,7 @@ export function withScreenshot(fn: HookCallback): HookCallback {
 		wrapped = function (this: Context, done: Done) {
 			// The hooks and tests of a suite share `this`: read the hook before Mocha can go on to another.
 			const hook = this?.test;
-			const fail = (error: unknown) => void takeScreenshot(hook).then(() => done(error));
+			const fail = (error: unknown) => void captureFailure(hook, hook).then(() => done(error));
 			try {
 				return (fn as Func).call(this, (error?: unknown) => (error ? fail(error) : done()));
 			} catch (error) {
@@ -107,7 +127,7 @@ export function withScreenshot(fn: HookCallback): HookCallback {
 				await (fn as AsyncFunc).call(this);
 			} catch (error) {
 				if (!hook?.isPending()) {
-					await takeScreenshot(hook);
+					await captureFailure(hook, hook);
 				}
 				throw error;
 			}
@@ -119,39 +139,106 @@ export function withScreenshot(fn: HookCallback): HookCallback {
 	return wrapped;
 }
 
+/** The failed tests and hooks whose failure was captured, or whose capture was tried. */
+const captured = new WeakSet<Runnable>();
+
 /**
- * Takes a screenshot of a failed hook, named after the titles of its suites and its own title.
- *
- * Mocha's timer of the hook keeps running meanwhile, and would replace the error of the hook with a
- * timeout. Setting the timeout of a runnable restarts its timer, so the hook gets the time of the
- * screenshot, which is given up after {@link screenshotLimits}, and then its own timeout again.
- *
- * @param hook The failed hook.
+ * Whether the failure of a test or hook was captured, or its capture was tried.
+ * @param runnable The test or hook.
  */
-async function takeScreenshot(hook: Runnable | undefined): Promise<void> {
-	// After a timeout, Mocha reported the hook and went on: the window shows what runs now.
-	if (!hook || hook.timedOut) {
+export function isCaptured(runnable: Runnable): boolean {
+	return captured.has(runnable);
+}
+
+/** The names of the screenshots of this run, so that two failures with the same title do not share one. */
+const names = new Set<string>();
+
+/**
+ * Name of the screenshot, and of the report, of a failed test or hook, without extension: the full
+ * title of a test, or the titles of the suites of a hook and its own title, joined with dots. It is
+ * cut to fit in a file name with its extension, and gets `-2`, `-3` and so on when another failure
+ * of the run already has it.
+ * @param runnable The test or hook.
+ */
+export function screenshotName(runnable: Runnable): string {
+	const base =
+		fitFileName(sanitize((runnable as Runnable & { type?: string }).type === 'hook' ? runnable.titlePath().join('.') : runnable.fullTitle())) || 'failure';
+	let name = base;
+	let suffix = 1;
+	while (names.has(name)) {
+		suffix++;
+		name = `${base}-${suffix}`;
+	}
+	names.add(name);
+	return name;
+}
+
+/**
+ * Whether Mocha runs a test again after this attempt failed, because of its `retries`. Mocha reports
+ * only the last attempt as failed, so the others get no screenshot.
+ */
+function willRetry(runnable: Runnable): boolean {
+	// Hooks get the retries of their suite, but Mocha never runs a hook again.
+	const retryable = runnable as Runnable & { type?: string; currentRetry?: () => number; retries: () => number };
+	return retryable.type !== 'hook' && typeof retryable.currentRetry === 'function' && retryable.currentRetry() < retryable.retries();
+}
+
+/**
+ * Takes the screenshot of a failed test or hook, then captures the failure for its report, if
+ * `extest` writes reports. Once the time limit has passed, a capture that still runs records nothing
+ * more, so that it cannot record what the next test shows.
+ */
+async function capture(failed: Runnable, name: string, signal: AbortSignal): Promise<void> {
+	let taken = false;
+	try {
+		await VSBrowser.instance.takeScreenshot(name);
+		taken = true;
+	} finally {
+		if (!signal.aborted) {
+			await activeFailureReports()?.capture(failed, name, taken, signal);
+		}
+	}
+}
+
+/**
+ * Takes a screenshot of a failed test or hook, and captures the failure for its report, once.
+ *
+ * Mocha's timer of the running test or hook keeps running meanwhile, and would replace the error
+ * with a timeout. Setting the timeout of a runnable restarts its timer, so it gets the time of the
+ * capture, which is given up after {@link screenshotLimits}, and then its own timeout again.
+ *
+ * @param timer The running test or hook, whose timer Mocha runs: the failed one, or a hook after it.
+ * @param failed The failed test or hook.
+ */
+export async function captureFailure(timer: Runnable | undefined, failed: Runnable | undefined): Promise<void> {
+	// After a timeout, Mocha reported the runnable and went on: the window shows what runs now.
+	if (!timer || !failed || timer.timedOut || captured.has(failed) || willRetry(failed)) {
 		return;
 	}
+	captured.add(failed);
 	const limit = screenshotLimits.timeout;
-	const hookTimeout = hook.timeout();
-	if (hookTimeout > 0) {
-		hook.timeout(limit + 1000);
+	const timeout = timer.timeout();
+	if (timeout > 0) {
+		timer.timeout(limit + 1000);
 	}
-	let timer: NodeJS.Timeout | undefined;
+	const controller = new AbortController();
+	let timerId: NodeJS.Timeout | undefined;
 	try {
 		await Promise.race([
-			VSBrowser.instance.takeScreenshot(sanitize(hook.titlePath().join('.'))),
+			capture(failed, screenshotName(failed), controller.signal),
 			new Promise((_resolve, reject) => {
-				timer = setTimeout(() => reject(new Error(`It did not end within ${limit} ms.`)), limit);
+				timerId = setTimeout(() => {
+					controller.abort();
+					reject(new Error(`It did not end within ${limit} ms.`));
+				}, limit);
 			}),
 		]);
 	} catch (screenshotError) {
 		console.error(`Could not take screenshot. Reason:\n${screenshotError}\n\n`);
 	} finally {
-		clearTimeout(timer);
-		if (hookTimeout > 0) {
-			hook.timeout(hookTimeout);
+		clearTimeout(timerId);
+		if (timeout > 0) {
+			timer.timeout(timeout);
 		}
 	}
 }

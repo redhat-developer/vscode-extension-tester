@@ -57,7 +57,8 @@ interface ScreenshotOptions {
 const RUNNER = `
 const fs = require('fs');
 const [mochaPath, extester, hookScreenshots, ui, testFile, resultFile, delay, limit] = process.argv.slice(2);
-const Mocha = require(mochaPath);
+// Mocha 12 exports Mocha as default, older versions as the module itself.
+const Mocha = require(mochaPath).default ?? require(mochaPath);
 const { VSBrowser } = require(extester);
 const result = { passed: [], failed: [], pending: [], screenshots: [] };
 VSBrowser._instance = {

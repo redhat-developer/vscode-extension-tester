@@ -588,6 +588,15 @@ export class VSBrowser {
 	}
 
 	/**
+	 * Get the folder of the failure reports of this run: a JSON report of each failed test and hook,
+	 * and `failures.json`
+	 * @returns string path to the reports folder
+	 */
+	getReportsDir(): string {
+		return path.join(this.storagePath, 'reports', this._startTimestamp);
+	}
+
+	/**
 	 * Resize the VS Code window, for example to run a test at several window sizes.
 	 * Resolves once the workbench has been laid out at the new size.
 	 *

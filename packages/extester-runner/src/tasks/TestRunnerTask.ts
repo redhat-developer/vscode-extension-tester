@@ -128,9 +128,10 @@ export abstract class TestRunner extends Task {
 			this.logger.error(`Test execution failed: ${this.label} - ${error}`);
 			return { outcome: 'unknown' };
 		} finally {
-			this.logger.debug('Refreshing the Screenshots and Logs views after the test run.');
+			this.logger.debug('Refreshing the Screenshots, Reports and Logs views after the test run.');
 			void vscode.commands.executeCommand('extester-runner.refreshLogs');
 			void vscode.commands.executeCommand('extester-runner.refreshScreenshots');
+			void vscode.commands.executeCommand('extester-runner.refreshReports');
 		}
 	}
 
