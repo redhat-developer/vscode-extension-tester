@@ -224,6 +224,28 @@ program
 	);
 
 program
+	.command('resolve')
+	.description('Print the VS Code version, release type and folders that setup-and-run would use, as JSON, without downloading anything')
+	.option('-s, --storage <storage>', 'Use this folder for all test resources')
+	.option('-c, --code_version <version>', 'Version of VS Code, use `min`/`max` for the oldest/latest VS Code supported by ExTester')
+	.option('-t, --type <type>', 'Type of VS Code release (stable/insider)')
+	.option('--config <path>', 'Path to extester.config.json configuration file')
+	.option(
+		'--default_version <version>',
+		'Version of stable VS Code to use when neither --code_version, CODE_VERSION nor the config sets one, instead of `latest`. Insider always defaults to `latest`.',
+	)
+	.action(
+		withErrors(async (cmd) => {
+			const target = setupAndRunTarget(cmd, await loadConfig(cmd.config));
+			const extest = new ExTester(target.storage, target.type);
+			// min/max are stable version numbers, which the insider stream does not list
+			const fallback = target.type === ReleaseQuality.Stable ? cmd.default_version : undefined;
+			const resolved = await extest.resolveSetup(target.vscodeVersion ?? fallback);
+			process.stdout.write(`${JSON.stringify(resolved, null, 2)}\n`);
+		}),
+	);
+
+program
 	.command('setup-and-run [testFiles...]')
 	.description('Perform all setup and run tests specified by glob pattern(s)')
 	.option('-s, --storage <storage>', 'Use this folder for all test resources')
@@ -259,9 +281,10 @@ program
 			const setup = cfg.setup ?? {};
 			const run = cfg.run ?? {};
 			const files = resolveTestFiles(testFiles, cfg);
+			const target = setupAndRunTarget(cmd, cfg);
 			const extest = new ExTester(
-				cmd.storage ?? setup.storage ?? run.storage,
-				codeStream(cmd.type ?? setup.type ?? run.type),
+				target.storage,
+				target.type,
 				cmd.extensions_dir ?? setup.extensionsDir ?? run.extensionsDir,
 				cmd.coverage ?? run.coverage,
 			);
@@ -269,7 +292,7 @@ program
 			const customPageObjectsPath = cmd.custom_page_objects ?? run.customPageObjects;
 			await extest.setupAndRunTests(
 				files,
-				cmd.code_version ?? setup.vscodeVersion ?? run.vscodeVersion,
+				target.vscodeVersion,
 				{
 					packageOptions,
 					settings: cmd.code_settings ?? setup.settings ?? run.settings,
@@ -310,6 +333,21 @@ function withErrors(command: (...args: any[]) => Promise<void>) {
 			}
 			process.exitCode = 1;
 		}
+	};
+}
+
+/**
+ * Storage, release type and VS Code version with setup-and-run's precedence:
+ * CLI option, then the config's setup section, then its run section. Shared
+ * by setup-and-run and resolve, so resolve always reports what setup-and-run uses.
+ */
+function setupAndRunTarget(cmd: { storage?: string; type?: string; code_version?: string }, cfg: ExTesterConfig) {
+	const setup = cfg.setup ?? {};
+	const run = cfg.run ?? {};
+	return {
+		storage: cmd.storage ?? setup.storage ?? run.storage,
+		type: codeStream(cmd.type ?? setup.type ?? run.type),
+		vscodeVersion: cmd.code_version ?? setup.vscodeVersion ?? run.vscodeVersion,
 	};
 }
 

@@ -463,6 +463,30 @@ export class CodeUtil {
 	}
 
 	/**
+	 * Resolve `latest` to the newest version of this release stream. Any other
+	 * version is checked against the stream, as {@link downloadVSCode} checks it.
+	 * @throws when the version is not available in this release stream
+	 */
+	async resolveVersion(version: string): Promise<string> {
+		await this.checkCodeVersion(version);
+		return version === 'latest' ? this.availableVersions[0] : version;
+	}
+
+	/**
+	 * Get the folder that holds all test resources
+	 */
+	getStorageFolder(): string {
+		return this.downloadFolder;
+	}
+
+	/**
+	 * Get the release stream this instance downloads from
+	 */
+	getReleaseType(): ReleaseQuality {
+		return this.releaseType;
+	}
+
+	/**
 	 * Download and unpack VS Code for testing purposes
 	 *
 	 * @param version VS Code version to get, default latest
