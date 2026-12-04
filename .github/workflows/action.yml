@@ -68,7 +68,7 @@ jobs:
   # ubuntu + max is covered by failure-artifacts and cache-hit below, so no two
   # jobs download the same VS Code and race to save it in the cache.
   example:
-    name: 🧪 ${{ matrix.os }}-${{ matrix.vscode }}
+    name: 🧪 ${{ matrix.os }}-${{ matrix.type || 'stable' }}-${{ matrix.vscode || 'default' }}
     needs: [pack]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 30
@@ -82,6 +82,13 @@ jobs:
             vscode: max
           - os: windows-latest
             vscode: max
+          # insider with no version: resolves latest, not a stable max. Allowed
+          # to fail, since insider builds can break on their own.
+          - os: ubuntu-latest
+            vscode: ""
+            type: insider
+            experimental: true
+    continue-on-error: ${{ matrix.experimental == true }}
     steps:
       - name: 👷🏻 Checkout Repository
         uses: actions/checkout@v7
@@ -96,6 +103,7 @@ jobs:
           working-directory: example
           test-files: ./src/ui-test/zz-smoke.test.ts
           vscode-version: ${{ matrix.vscode }}
+          vscode-type: ${{ matrix.type }}
 
       - name: ✅ Check outputs
         shell: bash

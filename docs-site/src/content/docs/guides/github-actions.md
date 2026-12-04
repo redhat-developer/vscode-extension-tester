@@ -8,11 +8,11 @@ The [ExTester action](https://github.com/redhat-developer/vscode-extension-teste
 - runs the tests under a virtual display (`xvfb-run`) on Linux
 - caches the VS Code and ChromeDriver downloads in the test storage folder, keyed on the OS, architecture, release type and VS Code version
 - runs `extest setup-and-run` with the inputs you give it
-- uploads screenshots, [failure reports](/vscode-extension-tester/guides/failure-reports/), the ChromeDriver log and the VS Code logs as an artifact when the tests fail
+- uploads screenshots, [failure reports](/vscode-extension-tester/guides/failure-reports/), the ChromeDriver log and the VS Code logs as an artifact when the tests fail, are cancelled or time out
 
 ## Workflow
 
-Install your dependencies and build your extension before the action; it uses the `vscode-extension-tester` installed in your project, which must be newer than 8.30.0 (the action relies on [`extest resolve`](/vscode-extension-tester/guides/test-setup/#print-the-resolved-setup)).
+Install your dependencies and build your extension before the action; it uses the `vscode-extension-tester` installed in your project, which must be 8.31.0 or newer (the action relies on [`extest resolve`](/vscode-extension-tester/guides/test-setup/#print-the-resolved-setup)).
 
 ```yaml
 name: UI tests
@@ -66,7 +66,7 @@ The action still adds the cache, the virtual display and the failure artifacts. 
 
 The full list of inputs and outputs is in the [action's README](https://github.com/redhat-developer/vscode-extension-tester/tree/main/action#inputs). The ones used most:
 
-- `test-files`, `vscode-version` (default: config, else `max`) and `vscode-type`
+- `test-files`, `vscode-version` (default: config, else `max`, or `latest` for insider) and `vscode-type`
 - `run`, your own test command instead of `extest setup-and-run`
 - `working-directory`, when the extension is not at the repository root
 - `artifact-name`, when a matrix runs the same job and VS Code version more than once

@@ -11,7 +11,7 @@ inputs:
       Your own command that sets up and runs the tests, such as `npm run ui-test`, instead of `extest setup-and-run`.
       The action still adds the virtual display, cache and failure artifacts, and passes the storage folder and VS Code
       version through the TEST_RESOURCES and CODE_VERSION environment variables. test-files, extensions-dir,
-      code-settings, mocha-config, install-dependencies, args and config are ignored.
+      code-settings, mocha-config, install-dependencies and args are ignored; config is still used to resolve the version, type and storage, so pass the same file to your command.
     required: false
     default: ""
   test-files:
@@ -21,7 +21,7 @@ inputs:
     required: false
     default: ""
   vscode-version:
-    description: VS Code version to test against - `max`, `min`, `latest` or a version such as `1.148.0`. Leave empty to use extester.config.json, or max (the newest VS Code the installed ExTester supports).
+    description: VS Code version to test against - `max`, `min`, `latest` or a version such as `1.148.0`. Leave empty to use extester.config.json, or else max (the newest VS Code the installed ExTester supports) for stable and latest for insider.
     required: false
     default: ""
   vscode-type:
@@ -73,7 +73,7 @@ inputs:
     required: false
     default: "1920x1080x24"
   upload-artifacts:
-    description: When the tests fail, upload screenshots, failure reports and logs as an artifact.
+    description: When the tests fail, are cancelled or time out, upload screenshots, failure reports and logs as an artifact.
     required: false
     default: "true"
   artifact-name:
@@ -122,7 +122,10 @@ runs:
         key: ${{ steps.resolve.outputs.cache-key }}
         path: ${{ steps.resolve.outputs.cache-paths }}
 
+    # Only to fill the cache before the tests run: setup-and-run downloads
+    # whatever is missing itself, so on a hit or without the cache it is skipped.
     - name: Download VS Code and ChromeDriver
+      if: inputs.cache == 'true' && steps.restore.outputs.cache-hit != 'true'
       shell: bash
       working-directory: ${{ inputs.working-directory }}
       env:
@@ -175,7 +178,7 @@ runs:
           export CODE_VERSION="$EXTESTER_VSCODE_VERSION"
           # extest reads CODE_TYPE only when neither --type nor the config sets a type
           export CODE_TYPE="$EXTESTER_VSCODE_TYPE"
-          for option in test-files extensions-dir code-settings mocha-config args config; do
+          for option in test-files extensions-dir code-settings mocha-config args; do
             var="EXTESTER_$(echo "$option" | tr 'a-z-' 'A-Z_')"
             [[ -n "${!var:-}" ]] && echo "::warning::'$option' is ignored when 'run' is set, pass it in your command instead"
           done
@@ -212,7 +215,9 @@ runs:
         "${cmd[@]}"
 
     - name: Upload screenshots, failure reports and logs
-      if: failure() && inputs.upload-artifacts == 'true' && steps.resolve.outputs.storage != ''
+      # cancelled() too: a job that hits timeout-minutes, usually because VS Code
+      # hung, is the one that needs its screenshots and logs most
+      if: (failure() || cancelled()) && inputs.upload-artifacts == 'true' && steps.resolve.outputs.storage != ''
       uses: actions/upload-artifact@v7
       with:
         name: ${{ steps.resolve.outputs.artifact-name }}
