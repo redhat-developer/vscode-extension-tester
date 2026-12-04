@@ -163,6 +163,13 @@ export class DriverUtil {
 		throw new Error(`No ChromeDriver binary found at '${nested}'. Run 'extest get-chromedriver' first.`);
 	}
 
+	/**
+	 * Get the folder ChromeDriver is unpacked into
+	 */
+	getChromeDriverFolder(): string {
+		return path.dirname(this.getChromeDriverBinaryPath());
+	}
+
 	private getChromeDriverBinaryPath(): string {
 		const binary = process.platform === 'win32' ? 'chromedriver.exe' : 'chromedriver';
 		return path.join(this.downloadFolder, `chromedriver-${DriverUtil.getChromeDriverPlatform()}`, binary);
