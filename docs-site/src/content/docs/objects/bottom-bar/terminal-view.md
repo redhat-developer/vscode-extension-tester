@@ -37,9 +37,11 @@ The command is typed into the active terminal, the one shown in the panel (selec
 - **With a timeout**, `executeCommand` resolves once the command has finished, and throws an error if it is still running when the timeout runs out. `0` means no limit.
 - **Without a timeout**, it does not wait for the command to finish, so it works for servers and watchers that never exit.
 
-Completion is detected through VS Code [shell integration](https://code.visualstudio.com/docs/terminal/shell-integration): the method waits for the decoration that VS Code draws next to each finished command, or for the next prompt when no decoration is drawn (for example after `clear`). Shell integration is on by default for bash, zsh, fish and PowerShell. If it is not active in the terminal (for example a shell it does not support, or `terminal.integrated.shellIntegration.enabled` or `terminal.integrated.shellIntegration.decorationsEnabled` turned off in your settings), the method only waits until the terminal shows the command was accepted. That does not guarantee the command has finished.
+Completion is detected through VS Code [shell integration](https://code.visualstudio.com/docs/terminal/shell-integration), which marks each prompt with a decoration: the method waits until the prompt the command was typed at is replaced by a new one. This also works for commands that clear the terminal or print more than it can show. Shell integration is on by default for bash, zsh, fish and PowerShell. If it is not active in the terminal (for example a shell it does not support, or `terminal.integrated.shellIntegration.enabled` turned off or `terminal.integrated.shellIntegration.decorationsEnabled` set to `never` in your settings), the method cannot tell when the command finishes and returns right after sending it, even with a timeout.
 
-The method waits for the next command to finish in that terminal. If an earlier command is still running when you call it, it resolves when that earlier command finishes.
+If the command closes the terminal (for example `exit`), the method returns once the terminal is gone.
+
+The method waits for the current prompt of the terminal to be replaced. If an earlier command is still running when you call it, it resolves when that earlier command finishes. Right after a terminal opens, before shell integration has started, the method may also return without waiting.
 
 ## Get Text
 

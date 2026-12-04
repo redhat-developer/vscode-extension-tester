@@ -94,8 +94,7 @@ export interface Locators {
 		textArea: By;
 		activeTextArea: By;
 		wrapper: By;
-		pendingCommandDecoration: By;
-		finishedCommandDecoration: By;
+		promptDecoration: By;
 		killTerminal: By;
 		newTerminal: By;
 		tabList: By;
