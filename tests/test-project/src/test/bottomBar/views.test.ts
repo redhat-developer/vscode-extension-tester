@@ -148,10 +148,57 @@ describe('Output View/Text Views', function () {
 			expect(text).not.empty;
 		});
 
+		it('executeCommand waits for the command to finish', async function () {
+			this.timeout(30_000);
+			const command = `${process.platform === 'win32' ? 'start-sleep -s' : 'sleep'} 3`;
+			const start = Date.now();
+			await terminal.executeCommand(command, 15_000);
+			expect(Date.now() - start).to.be.at.least(2_800);
+		});
+
 		it('executeCommand works', async function () {
 			const command = `${process.platform === 'win32' ? 'start-sleep -s' : 'sleep'} 2`;
 			await terminal.executeCommand(command, 5000);
 			expect(await terminal.getText()).to.have.string('sleep');
+		});
+
+		it('executeCommand detects a command that clears the terminal', async function () {
+			this.timeout(20_000);
+			const start = Date.now();
+			await terminal.executeCommand('clear', 10_000);
+			expect(Date.now() - start).to.be.below(5_000);
+		});
+
+		it('executeCommand waits for a command with more output than the terminal shows', async function () {
+			this.timeout(30_000);
+			const numbers = process.platform === 'win32' ? '1..300' : 'seq 1 300';
+			await terminal.executeCommand(`${numbers}; echo extester'long'`, 15_000);
+			expect(await terminal.getText()).to.have.string('extesterlong');
+		});
+
+		it('executeCommand throws when the command does not finish in time', async function () {
+			this.timeout(30_000);
+			const command = `${process.platform === 'win32' ? 'start-sleep -s' : 'sleep'} 3`;
+			let message = '';
+			try {
+				await terminal.executeCommand(command, 1000);
+			} catch (err) {
+				message = (err as Error).message;
+			}
+			expect(message).to.have.string('did not complete within 1000ms');
+			// let the command finish, so the next test starts at an idle prompt
+			await VSBrowser.instance.driver.sleep(3000);
+		});
+
+		it('executeCommand without a timeout does not wait, even behind a running command', async function () {
+			this.timeout(30_000);
+			const sleep = process.platform === 'win32' ? 'start-sleep -s' : 'sleep';
+			const start = Date.now();
+			await terminal.executeCommand(`${sleep} 3`);
+			await terminal.executeCommand(`${sleep} 1`);
+			expect(Date.now() - start).to.be.below(1_500);
+			// let both commands finish, so the next test starts at an idle prompt
+			await VSBrowser.instance.driver.sleep(5000);
 		});
 
 		it('newTerminal opens a new term channel', async function () {
@@ -183,14 +230,24 @@ describe('Output View/Text Views', function () {
 			this.timeout(30_000);
 			const workbench = new Workbench();
 			await workbench.executeCommand('Terminal: Split Terminal');
-			const activeSplit = await terminal.getCurrentChannel();
+			// compare the terminal number only, a new terminal's name changes once its shell has started
+			const splitNumber = async () => (await terminal.getCurrentChannel()).split(':')[0];
+			const activeSplit = await splitNumber();
 			await workbench.executeCommand('View: Show Explorer');
 			const focused = await VSBrowser.instance.driver.switchTo().activeElement();
 			expect(await focused.getAttribute('class')).not.contains('xterm-helper-textarea');
 			await terminal.executeCommand(`echo extester'split'`, 5000);
 			// typing into another split would make that split the active one
-			expect(await terminal.getCurrentChannel()).equals(activeSplit);
+			expect(await splitNumber()).equals(activeSplit);
 			await waitForTerminalOutput('extestersplit');
+		});
+
+		it('executeCommand returns when the command closes the terminal', async function () {
+			this.timeout(20_000);
+			const start = Date.now();
+			// 0 waits with no limit, so this hangs unless a closed terminal ends the wait
+			await terminal.executeCommand('exit', 0);
+			expect(Date.now() - start).to.be.below(10_000);
 		});
 
 		/**

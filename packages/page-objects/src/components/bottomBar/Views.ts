@@ -15,7 +15,7 @@
  * limitations under the License.
  */
 
-import { error, Key, until, WebElement } from 'selenium-webdriver';
+import { By, error, Key, until, WebElement } from 'selenium-webdriver';
 import { BottomBarPanel, ContentAssist, Workbench } from '../..';
 import { TextView, ChannelView } from './AbstractViews';
 import { ElementWithContextMenu } from '../ElementWithContextMenu';
@@ -116,13 +116,31 @@ export class TerminalView extends ChannelView {
 	}
 
 	/**
-	 * Execute command in the internal terminal and wait for results
+	 * Execute command in the internal terminal.
+	 *
+	 * With a timeout, waits for the command to finish. Completion is read from VS Code shell integration:
+	 * the decoration of the prompt the command was typed at is replaced when the command finishes and
+	 * a new prompt is shown. When shell integration is not active in the terminal, the method returns
+	 * right after sending the command, as it does without a timeout.
+	 *
+	 * Without a timeout, the method does not wait for the command to finish, so it can start long-running
+	 * commands such as servers or watchers.
+	 *
 	 * @param command text of the command
 	 * @param timeout optional maximum time to wait for completion in milliseconds, 0 for unlimited
-	 * @returns Promise resolving when the command is finished
+	 * @returns Promise resolving when the command is finished, or when it was sent if no timeout is given
+	 * @throws Error if the command does not finish within the timeout
 	 */
-	async executeCommand(command: string, timeout: number = 0): Promise<void> {
+	async executeCommand(command: string, timeout?: number): Promise<void> {
 		const input = await this.getActiveInput();
+		// a terminal without shell integration has no prompt decorations, nothing to wait for there
+		const terminal = timeout === undefined ? undefined : (await input.findElements(TerminalView.locators.TerminalView.wrapper)).at(0);
+		const locators = TerminalView.locators.TerminalView;
+		let known = terminal ? await this.getDecorationIds(terminal, locators.promptDecoration) : [];
+		// the current prompt is the newest decoration, it stays until the command typed at it finishes
+		let prompt = known.at(-1);
+		// without a prompt, shell integration may start while the command runs, then its finished decoration tells
+		const finished = terminal && prompt === undefined ? await this.getDecorationIds(terminal, locators.finishedCommandDecoration) : [];
 
 		try {
 			await input.clear();
@@ -131,12 +149,40 @@ export class TerminalView extends ChannelView {
 		}
 		await input.sendKeys(command, Key.ENTER);
 
-		// Wait for command to complete by monitoring cursor position
-		const effectiveTimeout = timeout > 0 ? timeout : 30000;
+		if (timeout === undefined || terminal === undefined) {
+			return;
+		}
+		const effectiveTimeout = timeout > 0 ? timeout : Infinity;
 		await this.getWaitHelper().forCondition(
 			async () => {
-				const style = await input.getCssValue('left');
-				return style !== '0px';
+				let current: string[];
+				let newlyFinished = false;
+				try {
+					current = await this.getDecorationIds(terminal, locators.promptDecoration);
+					if (prompt === undefined) {
+						// read after the prompts: a command's finished decoration is drawn before the next prompt
+						const finishedNow = await this.getDecorationIds(terminal, locators.finishedCommandDecoration);
+						newlyFinished = finishedNow.some((id) => !finished.includes(id));
+					}
+				} catch (err) {
+					if (err instanceof error.StaleElementReferenceError) {
+						// the command closed the terminal
+						return true;
+					}
+					throw err;
+				}
+				if (prompt === undefined) {
+					if (newlyFinished || current.length === 0) {
+						// the command finished, or there is no shell integration
+						return true;
+					}
+					// shell integration started after the command was typed, follow its first prompt
+					known = current;
+					prompt = current.at(-1);
+					return false;
+				}
+				// a new prompt is needed too, on Windows the prompt decoration is also removed by 'clear' and 'cls'
+				return !current.includes(prompt) && current.some((id) => !known.includes(id));
 			},
 			{
 				timeout: effectiveTimeout,
@@ -144,6 +190,19 @@ export class TerminalView extends ChannelView {
 				message: `Terminal command did not complete within ${effectiveTimeout}ms`,
 			},
 		);
+	}
+
+	/**
+	 * Find the command decorations that shell integration draws in a terminal.
+	 * Prompt decorations mark the current prompt, and commands that are running or finished without
+	 * reporting an exit code. Finished decorations mark commands that reported an exit code.
+	 * @param terminal wrapper element of the terminal
+	 * @param locator locator of the decorations
+	 * @returns Promise resolving to the element ids of the decorations, oldest first
+	 */
+	private async getDecorationIds(terminal: WebElement, locator: By): Promise<string[]> {
+		const decorations = await terminal.findElements(locator);
+		return await Promise.all(decorations.map((decoration) => decoration.getId()));
 	}
 
 	/**
