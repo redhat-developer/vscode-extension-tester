@@ -44,7 +44,7 @@ jobs:
           node-version: lts/*
 
       - name: 🔧 Install and compile example project
-        run: npm ci && npm run compile
+        run: npm ci --ignore-scripts && npm run compile
         working-directory: example
 
       - name: 🔍 Run the action
@@ -80,7 +80,7 @@ jobs:
           node-version: lts/*
 
       - name: 🔧 Install and compile example project
-        run: npm ci && npm run compile
+        run: npm ci --ignore-scripts && npm run compile
         working-directory: example
 
       - name: 🔧 Add a failing test
@@ -131,7 +131,7 @@ jobs:
           node-version: lts/*
 
       - name: 🔧 Install and compile example project
-        run: npm ci && npm run compile
+        run: npm ci --ignore-scripts && npm run compile
         working-directory: example
 
       # Also covers projects that keep their own test script
