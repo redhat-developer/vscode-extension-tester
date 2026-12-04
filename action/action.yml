@@ -112,7 +112,7 @@ runs:
         EXTESTER_STORAGE: ${{ inputs.storage }}
         EXTESTER_CONFIG: ${{ inputs.config }}
         EXTESTER_ARTIFACT_NAME: ${{ inputs.artifact-name }}
-      run: node "$GITHUB_ACTION_PATH/src/resolve.js"
+      run: node "$GITHUB_ACTION_PATH/src/resolve.mjs"
 
     - name: Restore VS Code and ChromeDriver
       id: restore

@@ -2,11 +2,17 @@
 // storage folder, the concrete VS Code version and the cache key. Runs with
 // the project's working directory as cwd and reads the action inputs from
 // environment variables. Writes step outputs to $GITHUB_OUTPUT.
-'use strict';
+// ESM (.mjs) on purpose: the action runs from inside the repository it ships
+// in, whose package.json has "type": "module".
+import fs from 'node:fs';
+import https from 'node:https';
+import { createRequire } from 'node:module';
+import os from 'node:os';
+import path from 'node:path';
 
-const fs = require('node:fs');
-const https = require('node:https');
-const path = require('node:path');
+// The project's packages (vscode-extension-tester and its CommonJS config
+// loader) are resolved from the working directory, not from the action.
+const require = createRequire(path.join(process.cwd(), 'package.json'));
 
 const input = (name) => (process.env[`EXTESTER_${name}`] ?? '').trim();
 
@@ -118,13 +124,13 @@ async function main() {
 				setup.storage ||
 				run.storage ||
 				process.env.TEST_RESOURCES ||
-				path.join(process.env.RUNNER_TEMP || require('node:os').tmpdir(), 'test-resources'),
+				path.join(process.env.RUNNER_TEMP || os.tmpdir(), 'test-resources'),
 		)
-		.replace(/\\/g, '/');
+		.replaceAll('\\', '/');
 
 	// Insider builds (and an unresolved latest) change under the same version
 	// number, so their cache entry is refreshed daily.
-	const today = new Date().toISOString().slice(0, 10).replace(/-/g, '');
+	const today = new Date().toISOString().slice(0, 10).replaceAll('-', '');
 	const daily = type === 'insider' || version === 'latest';
 	const key = ['extester', process.env.RUNNER_OS || process.platform, process.env.RUNNER_ARCH || process.arch, type, version, daily ? today : '']
 		.filter(Boolean)
@@ -150,7 +156,9 @@ async function main() {
 	);
 }
 
-main().catch((err) => {
+try {
+	await main();
+} catch (err) {
 	console.log(`::error::${err.message}`);
 	process.exit(1);
-});
+}
