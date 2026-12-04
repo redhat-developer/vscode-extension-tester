@@ -21,14 +21,14 @@ import * as yaml from 'js-yaml';
 import { parse as parseJsonc, printParseErrorCode, type ParseError } from 'jsonc-parser';
 import Mocha from 'mocha';
 import * as path from 'node:path';
-import sanitize from 'sanitize-filename';
 import { logging } from 'selenium-webdriver';
 import { VSBrowser } from '../browser';
 import { CodeShortcut, createCodeShortcut } from '../util/codeShortcut';
 import { CodeUtil, CustomPageObjectsOptions, ReleaseQuality, SeedFilesOptions } from '../util/codeUtil';
 import { Coverage } from '../util/coverage';
 import { registerTypeScript } from '../util/typescript';
-import { takeScreenshotsOfFailedHooks } from './hookScreenshots';
+import { FailureReports, setActiveFailureReports } from './failureReport';
+import { captureFailure, takeScreenshotsOfFailedHooks, takeScreenshotsOfFailedTests } from './hookScreenshots';
 
 // For some reason these properties are not yet included in @types/mocha,
 // so we need to augment the MochaOptions interface ourselves.
@@ -87,24 +87,26 @@ export function withLocators(testFiles: Iterable<string>, customPageObjects?: Cu
 }
 
 /**
- * Build the message printed after a failed run, pointing to the failure screenshots.
+ * Build the message printed after a failed run, pointing to the failure screenshots and reports.
  * Screenshots are only captured once VS Code is up (failed tests, or failed hooks wrapped
  * by ExTester), so failures before that (e.g. VS Code/ChromeDriver failing to start in the
  * root `before all` hook) leave no screenshots behind — advertising an empty folder there
  * sends users looking for files that were never written.
  * @param screenshotsDir folder the screenshots of this run are written to
+ * @param summary path of the summary of the failure reports, if one was written
  * @returns message to print
  */
-export function screenshotsReport(screenshotsDir: string): string {
+export function screenshotsReport(screenshotsDir: string, summary?: string): string {
 	let hasScreenshots = false;
 	try {
 		hasScreenshots = fs.readdirSync(screenshotsDir).length > 0;
 	} catch {
 		// folder was never created: no screenshot was taken
 	}
-	return hasScreenshots
+	const screenshots = hasScreenshots
 		? `INFO: Screenshots of failures can be found in: ${screenshotsDir}`
 		: 'INFO: No screenshots of failures were captured. Screenshots are taken only for failed tests and failed hooks imported from vscode-extension-tester while VS Code is running; see the errors above.';
+	return summary ? `${screenshots}\n\nINFO: Machine-readable reports of failures are listed in: ${summary}` : screenshots;
 }
 
 /** A Mocha global setup or teardown fixture */
@@ -124,6 +126,8 @@ export interface GlobalFixturesState {
 	setupError?: unknown;
 	/** whether a user-provided global teardown fixture or the workbench shutdown failed */
 	teardownFailed: boolean;
+	/** errors thrown by user-provided global teardown fixtures and by the workbench shutdown */
+	teardownErrors?: unknown[];
 }
 
 /**
@@ -143,7 +147,7 @@ export interface GlobalFixturesState {
  * @returns state of the fixtures, read once the run finishes
  */
 export function installGlobalFixtures(mocha: Mocha, workbench: WorkbenchLifecycle): GlobalFixturesState {
-	const state: GlobalFixturesState = { setupFailed: false, teardownFailed: false };
+	const state: GlobalFixturesState = { setupFailed: false, teardownFailed: false, teardownErrors: [] };
 	const userSetupFixtures = userFixtures(mocha.options.globalSetup, mocha.options.enableGlobalSetup);
 	const userTeardownFixtures = userFixtures(mocha.options.globalTeardown, mocha.options.enableGlobalTeardown);
 
@@ -171,6 +175,7 @@ export function installGlobalFixtures(mocha: Mocha, workbench: WorkbenchLifecycl
 			await runInSequence(userTeardownFixtures, this, (err) => {
 				console.error('Error in global teardown fixture:', err);
 				state.teardownFailed = true;
+				state.teardownErrors?.push(err);
 			});
 		} finally {
 			try {
@@ -178,6 +183,7 @@ export function installGlobalFixtures(mocha: Mocha, workbench: WorkbenchLifecycl
 			} catch (err) {
 				console.error('Error shutting down the workbench:', err);
 				state.teardownFailed = true;
+				state.teardownErrors?.push(err);
 			}
 		}
 	});
@@ -334,6 +340,93 @@ export function readMochaConfig(file: string): Mocha.MochaOptions {
 	throw new Error(`Unsupported mocha configuration file extension: ${file}. Use ${SUPPORTED_MOCHA_CONFIG}.`);
 }
 
+/** What failure reports need of the browser. */
+export type ReportingBrowser = Pick<VSBrowser, 'getReportsDir' | 'getScreenshotsDir' | 'driver'>;
+
+/** The failure reports of a run, and how they hear of failures. */
+export interface FailureReporting {
+	reports: FailureReports;
+	/** Records the errors that Mocha's runner reports. */
+	attach(runner: Mocha.Runner): void;
+}
+
+/**
+ * Takes a screenshot of each failed test and captures it for its JSON report, inside the test when
+ * it fails, and writes the reports of the run (#2740). Call before Mocha loads the test files.
+ * @param mocha The Mocha instance of the run.
+ * @param browser The browser of the run.
+ * @param vscodeVersion Version of VS Code, for the reports.
+ * @param vscodeType Release type of VS Code, for the reports.
+ */
+export function installFailureReports(mocha: Mocha, browser: ReportingBrowser, vscodeVersion: string, vscodeType: string): FailureReporting {
+	const reports = new FailureReports({
+		dir: () => browser.getReportsDir(),
+		screenshotsDir: () => browser.getScreenshotsDir(),
+		driver: () => browser.driver,
+		vscodeVersion,
+		vscodeType,
+	});
+	setActiveFailureReports(reports);
+	// A test is captured when it fails, before the afterEach hooks of its suites clean up. A test that
+	// timed out is captured here, after them. A capture that was given up is not tried again.
+	mocha.suite.afterEach(async function () {
+		// Screenshot only genuinely failed tests — 'pending' (skipped) tests
+		// would otherwise produce misleading failure screenshots in CI artifacts.
+		const test = this.currentTest;
+		if (test?.state === 'failed') {
+			await captureFailure(this.test, test);
+		}
+	});
+	takeScreenshotsOfFailedTests(mocha.suite);
+	return {
+		reports,
+		attach: (runner) => {
+			runner.on(Mocha.Runner.constants.EVENT_TEST_FAIL, (runnable, err) => reports.recordError(runnable, err));
+		},
+	};
+}
+
+/**
+ * Ends a run: sets the exit code, records the failures of the global fixtures that Mocha did not
+ * report, then writes the summary of the failure reports and prints where
+ * the screenshots and reports are. The exit code is set first, so that nothing after it can change it.
+ * @param failures Number of failures Mocha reported.
+ * @param fixtures State of the global fixtures.
+ * @param reports The failure reports of the run.
+ * @param screenshotsDir Folder of the screenshots of the run.
+ * @returns The exit code.
+ */
+export function endRun(
+	failures: number,
+	fixtures: GlobalFixturesState,
+	reports: Pick<FailureReports, 'finish' | 'recordGlobalError'>,
+	screenshotsDir: string,
+): number {
+	const code = exitCode(failures, fixtures);
+	process.exitCode = code;
+	setActiveFailureReports(undefined);
+	try {
+		// Mocha reports a failed setup as the failure of a root hook, but only when a test was to run.
+		if (fixtures.setupFailed && failures === 0) {
+			reports.recordGlobalError('globalSetup', fixtures.setupError);
+		}
+		for (const error of fixtures.teardownErrors ?? []) {
+			reports.recordGlobalError('globalTeardown', error);
+		}
+		const summary = reports.finish();
+		if (code) {
+			// Color each line: CI logs such as GitHub Actions reset the color at every line break.
+			for (const line of screenshotsReport(screenshotsDir, summary).split('\n')) {
+				console.log(line ? `\x1b[33m${line}\x1b[0m` : line);
+			}
+			console.log();
+		}
+	} catch (err) {
+		console.error('Could not report the failures:', err);
+	}
+	return code;
+}
+
 /**
  * Mocha runner wrapper
  */
@@ -401,20 +494,10 @@ export class VSRunner {
 			let coverage: Coverage | undefined;
 			let shortcut: CodeShortcut | undefined;
 
-			testFiles.forEach((file) => mocha.addFile(file));
+			// A screenshot and a JSON report of each failed test and hook (#2740)
+			const reporting = installFailureReports(mocha, browser, this.codeVersion, this.releaseType);
 
-			mocha.suite.afterEach(async function () {
-				// Screenshot only genuinely failed tests — 'pending' (skipped) tests
-				// would otherwise produce misleading failure screenshots in CI artifacts.
-				if (this.currentTest?.state === 'failed') {
-					try {
-						const filename = sanitize(this.currentTest.fullTitle());
-						await browser.takeScreenshot(filename);
-					} catch (err) {
-						console.log('Screenshot capture failed.', err);
-					}
-				}
-			});
+			testFiles.forEach((file) => mocha.addFile(file));
 
 			const setupWorkbench = this.withTimeout(
 				async () => {
@@ -477,17 +560,14 @@ export class VSRunner {
 			takeScreenshotsOfFailedHooks(mocha.suite);
 
 			// Finally run tests
-			mocha.run((failures) => {
+			const runner = mocha.run((failures) => {
 				if (fixtures.setupFailed && failures === 0) {
 					// no test ran, so the root hook never reported the error
 					console.error('Error in global setup:', fixtures.setupError);
 				}
-				process.exitCode = exitCode(failures, fixtures);
-				if (process.exitCode) {
-					console.log('\x1b[33m%s\x1b[0m', `${screenshotsReport(browser.getScreenshotsDir())}\n`);
-				}
-				resolve(process.exitCode);
+				resolve(endRun(failures, fixtures, reporting.reports, browser.getScreenshotsDir()));
 			});
+			reporting.attach(runner);
 		}).finally(() => unregister?.());
 	}
 

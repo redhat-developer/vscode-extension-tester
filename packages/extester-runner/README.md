@@ -27,7 +27,7 @@
 - ExTester Runner lists the files matched by your test glob in VS Code's **Testing** view, as folders, files, suites and tests, under **ExTester**. It reads Mocha's BDD interface (`describe` and `it`) and its TDD interface (`suite` and `test`).
 - Run everything, a folder, a file, a suite or a single test from the Testing view, or from the gutter buttons next to each suite and test in the editor.
 - Each test shows whether it passed, failed or was skipped. A failure shows the error with a diff of expected and actual values, a clickable stack trace and a thumbnail of ExTester's screenshot that opens the full image. **Test Results** shows the output of the run and of each test.
-- The **Screenshots** and **Logs** views sit in the Testing sidebar, below the test tree.
+- The **Screenshots**, **Reports** and **Logs** views sit in the Testing sidebar, below the test tree. **Reports** holds ExTester's JSON report of each failed test and hook.
 
 ### Runs
 
@@ -44,8 +44,8 @@ The result of each test is read from a small hook that ExTester Runner preloads 
 ### Always up to date
 
 - The test tree refreshes when test files are added, removed or changed, and when the runner settings or `extester.config.json` change.
-- The **Screenshots** and **Logs** views refresh when files are created, deleted or modified during a run.
-- Clear, delete or reveal screenshots and logs from the view toolbars and context menus.
+- The **Screenshots**, **Reports** and **Logs** views refresh when files are created, deleted or modified during a run.
+- Clear, delete or reveal screenshots, reports and logs from the view toolbars and context menus.
 
 ## Settings
 

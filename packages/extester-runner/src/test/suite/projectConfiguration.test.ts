@@ -23,6 +23,7 @@ import { tmpdir } from 'node:os';
 import { setTimeout as delay } from 'node:timers/promises';
 import { settingsWatcher } from '../../utils/settingsWatcher';
 import { LogsTreeProvider } from '../../providers/logsTreeProvider';
+import { ReportsTreeProvider } from '../../providers/reportsTreeProvider';
 import { ScreenshotsTreeProvider } from '../../providers/screenshotsTreeProvider';
 import { RunFileTask } from '../../tasks/RunFileTask';
 import { RunFolderTask } from '../../tasks/RunFolderTask';
@@ -216,7 +217,7 @@ describe('Project configuration integration', () => {
 	it('updates discovery and test watchers when the project file is created, edited and deleted', async () => {
 		const provider = await TestFileDiscovery.create(logger);
 		const context = { subscriptions: disposables } as vscode.ExtensionContext;
-		settingsWatcher(context, provider, new ScreenshotsTreeProvider(logger), new LogsTreeProvider(logger), logger);
+		settingsWatcher(context, provider, new ScreenshotsTreeProvider(logger), new LogsTreeProvider(logger), new ReportsTreeProvider(logger), logger);
 		write();
 		await waitFor(async () => provider.getTestFiles().includes(join(root, source, 'sample.test.ts')));
 		write({ testFileGlob: '**/*.other.ts' });
@@ -234,12 +235,15 @@ describe('Project configuration integration', () => {
 		assert.equal(logs.resolveRootPath(), join(real, 'project-config-fixture/resources/settings/logs'));
 		const screenshots = new ScreenshotsTreeProvider(logger);
 		assert.equal(screenshots.resolveRootPath(), join(real, 'project-config-fixture/resources/screenshots'));
+		const reports = new ReportsTreeProvider(logger);
+		assert.equal(reports.resolveRootPath(), join(real, 'project-config-fixture/resources/reports'));
 	});
 	it('keeps the resource views working when the project config is invalid', () => {
 		writeFileSync(configPath, '{');
 		clearProjectConfigurationCache();
 		assert.doesNotThrow(() => new LogsTreeProvider(logger).resolveRootPath());
 		assert.doesNotThrow(() => new ScreenshotsTreeProvider(logger).resolveRootPath());
+		assert.doesNotThrow(() => new ReportsTreeProvider(logger).resolveRootPath());
 	});
 	it('selects the owning root for task configuration and test discovery', async () => {
 		write();
@@ -270,6 +274,7 @@ describe('Project configuration integration', () => {
 				provider,
 				new ScreenshotsTreeProvider(logger),
 				new LogsTreeProvider(logger),
+				new ReportsTreeProvider(logger),
 				logger,
 			);
 			await provider.refresh();

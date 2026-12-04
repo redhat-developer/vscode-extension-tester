@@ -18,8 +18,10 @@
 import * as vscode from 'vscode';
 import { Logger } from '../logger/logger';
 import { TestFileDiscovery } from '../testing/testFileDiscovery';
+import { ReportsTreeProvider } from '../providers/reportsTreeProvider';
 import { ScreenshotsTreeProvider } from '../providers/screenshotsTreeProvider';
 import { LogsTreeProvider } from '../providers/logsTreeProvider';
+import { createReportsWatcher } from './reportsWatcher';
 import { createScreenshotsWatcher } from './screenshotsWatcher';
 import { createLogsWatcher } from './logWatcher';
 import { createFileWatcher } from './fileWatcher';
@@ -37,11 +39,13 @@ export function settingsWatcher(
 	testFileDiscovery: TestFileDiscovery,
 	screenshotsDataProvider: ScreenshotsTreeProvider,
 	logsDataProvider: LogsTreeProvider,
+	reportsDataProvider: ReportsTreeProvider,
 	logger: Logger,
 ) {
 	const createResourceWatchers = () => {
 		createLogsWatcher(context, logsDataProvider, logger);
 		createScreenshotsWatcher(context, screenshotsDataProvider, logger);
+		createReportsWatcher(context, reportsDataProvider, logger);
 	};
 	const createWatchers = () => {
 		try {
@@ -59,6 +63,7 @@ export function settingsWatcher(
 		void testFileDiscovery.refresh();
 		logsDataProvider.refresh();
 		screenshotsDataProvider.refresh();
+		reportsDataProvider.refresh();
 	};
 	const watchProjectFiles = () =>
 		replaceWatchers(context, 'configuration', () =>

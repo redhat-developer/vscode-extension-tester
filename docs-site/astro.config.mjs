@@ -104,6 +104,7 @@ export default defineConfig({
             'guides/hidden-window',
             'guides/window-size',
             'guides/taking-screenshots',
+            'guides/failure-reports',
             'guides/custom-page-objects',
             'guides/automated-version-updates',
             'guides/extester-runner',

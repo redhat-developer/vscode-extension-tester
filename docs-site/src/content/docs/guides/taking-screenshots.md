@@ -16,8 +16,8 @@ To capture the UI at several window sizes, resize the window with [`VSBrowser.in
 
 ## Mocha integration
 
-Tester takes screenshots on all failed test cases. Screenshot name is
-determined by calling `this.currentTest.fullTitle()` — characters that are invalid in file names (such as `/` or `:` in test titles) are stripped.
+Tester takes screenshots on all failed test cases, at the moment the test fails, before the `afterEach` hooks of its suites run, so that a hook that closes editors or dialogs does not hide what failed. A test that runs past its timeout is captured after those hooks. Screenshot name is
+determined by calling `this.currentTest.fullTitle()` — characters that are invalid in file names (such as `/` or `:` in test titles) are stripped, a long title is cut to fit in a file name, and a second failure with the same title gets `-2`. An attempt that Mocha runs again because of `retries` takes no screenshot.
 
 It also takes a screenshot when a hook fails, before Mocha goes on, named after the titles of the hook's suites and the hook, for example `Editor.before each hook open file for saves.png`. This works for every hook of your test files, with Mocha's own hook functions and nothing to import: `before`, `beforeEach`, `afterEach` and `after` with Mocha's default BDD interface, `suiteSetup`, `setup`, `teardown` and `suiteTeardown` with its TDD interface (`ui: "tdd"`), and the hooks of the other interfaces. A hook that skips its tests with `this.skip()` takes no screenshot.
 
@@ -39,3 +39,5 @@ declare module "mocha" {
   }
 }
 ```
+
+ExTester also writes a machine-readable JSON report of each failed test and hook. See [Failure Reports](/vscode-extension-tester/guides/failure-reports/).

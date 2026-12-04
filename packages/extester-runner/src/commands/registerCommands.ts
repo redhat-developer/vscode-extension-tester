@@ -19,8 +19,10 @@ import * as vscode from 'vscode';
 import { TestFileDiscovery } from '../testing/testFileDiscovery';
 import { Logger } from '../logger/logger';
 import { settingsWatcher } from '../utils/settingsWatcher';
+import { ReportsTreeProvider } from '../providers/reportsTreeProvider';
 import { ScreenshotsTreeProvider } from '../providers/screenshotsTreeProvider';
 import { LogsTreeProvider } from '../providers/logsTreeProvider';
+import { registerReportsCommands } from './reportsCommands';
 import { registerScreenshotsCommands } from './screenshotsCommands';
 import { registerLogsCommands } from './logsCommands';
 
@@ -31,6 +33,7 @@ import { registerLogsCommands } from './logsCommands';
  * It organizes and registers commands across multiple domains, including:
  *
  * - **Screenshots Management** (`registerScreenshotsCommands`): Registers commands to handle screenshot viewing and actions.
+ * - **Reports Management** (`registerReportsCommands`): Registers commands for the failure reports view.
  * - **Log Management** (`registerLogsCommands`): Registers commands for managing and displaying logs.
  * - **Settings Watcher** (`settingsWatcher`): Sets up watchers for configuration changes to trigger view updates.
  *
@@ -38,6 +41,7 @@ import { registerLogsCommands } from './logsCommands';
  * @param {TestFileDiscovery} testFileDiscovery - Finds the test files.
  * @param {ScreenshotsTreeProvider} screenshotsDataProvider - The tree data provider for screenshots view.
  * @param {LogsTreeProvider} logsDataProvider - The tree data provider for managing for logs view.
+ * @param {ReportsTreeProvider} reportsDataProvider - The tree data provider for the failure reports view.
  * @param {Logger} logger - The logging utility for debugging and error tracking.
  */
 export function registerCommands(
@@ -45,10 +49,12 @@ export function registerCommands(
 	testFileDiscovery: TestFileDiscovery,
 	screenshotsDataProvider: ScreenshotsTreeProvider,
 	logsDataProvider: LogsTreeProvider,
+	reportsDataProvider: ReportsTreeProvider,
 	logger: Logger,
 ) {
 	logger.debug('Registering commands and relevant settings watcher');
 	registerScreenshotsCommands(context, screenshotsDataProvider, logger);
 	registerLogsCommands(context, logsDataProvider, logger);
-	settingsWatcher(context, testFileDiscovery, screenshotsDataProvider, logsDataProvider, logger);
+	registerReportsCommands(context, reportsDataProvider, logger);
+	settingsWatcher(context, testFileDiscovery, screenshotsDataProvider, logsDataProvider, reportsDataProvider, logger);
 }

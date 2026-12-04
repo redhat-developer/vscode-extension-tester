@@ -48,7 +48,7 @@
           {
             "id": "testingView",
             "title": "Find Your Tests in the Testing View",
-            "description": "ExTester Runner lists your UI tests in the Testing view, under **ExTester**: folders, files, suites and tests, with `only` and `skip` next to marked tests. The Screenshots and Logs views are in the same sidebar.\n[Open Testing View](command:workbench.view.testing.focus)",
+            "description": "ExTester Runner lists your UI tests in the Testing view, under **ExTester**: folders, files, suites and tests, with `only` and `skip` next to marked tests. The Screenshots, Reports and Logs views are in the same sidebar.\n[Open Testing View](command:workbench.view.testing.focus)",
             "media": {
               "markdown": "resources/walkthroughs/testingView.md"
             },
@@ -340,6 +340,13 @@
         "category": "ExTester Runner"
       },
       {
+        "command": "extester-runner.refreshReports",
+        "title": "Refresh Reports",
+        "icon": "$(refresh)",
+        "tooltip": "Refresh list of reports.",
+        "category": "ExTester Runner"
+      },
+      {
         "command": "extester-runner.clearLogs",
         "title": "Clear Logs",
         "icon": "$(trash)",
@@ -354,6 +361,13 @@
         "category": "ExTester Runner"
       },
       {
+        "command": "extester-runner.clearReports",
+        "title": "Clear Reports",
+        "icon": "$(trash)",
+        "tooltip": "Remove all failure reports.",
+        "category": "ExTester Runner"
+      },
+      {
         "command": "extester-runner.deleteLogsItem",
         "title": "Delete",
         "icon": "$(trash)",
@@ -361,6 +375,12 @@
       },
       {
         "command": "extester-runner.deleteScreenshotsItem",
+        "title": "Delete",
+        "icon": "$(trash)",
+        "category": "ExTester Runner"
+      },
+      {
+        "command": "extester-runner.deleteReportsItem",
         "title": "Delete",
         "icon": "$(trash)",
         "category": "ExTester Runner"
@@ -380,6 +400,13 @@
         "category": "ExTester Runner"
       },
       {
+        "command": "extester-runner.revealReports",
+        "title": "Reveal Reports in File Explorer",
+        "icon": "$(folder-opened)",
+        "tooltip": "Open reports directory in file explorer.",
+        "category": "ExTester Runner"
+      },
+      {
         "command": "extester-runner.revealLogsItem",
         "title": "Reveal in File Explorer",
         "icon": "$(folder-opened)",
@@ -387,6 +414,12 @@
       },
       {
         "command": "extester-runner.revealScreenshotsItem",
+        "title": "Reveal in File Explorer",
+        "icon": "$(folder-opened)",
+        "category": "ExTester Runner"
+      },
+      {
+        "command": "extester-runner.revealReportsItem",
         "title": "Reveal in File Explorer",
         "icon": "$(folder-opened)",
         "category": "ExTester Runner"
@@ -398,6 +431,13 @@
           "id": "extesterResourcesScreenshotsView",
           "name": "Screenshots",
           "icon": "$(file-media)",
+          "initialSize": 1,
+          "visibility": "collapsed"
+        },
+        {
+          "id": "extesterResourcesReportsView",
+          "name": "Reports",
+          "icon": "$(json)",
           "initialSize": 1,
           "visibility": "collapsed"
         },
@@ -414,6 +454,10 @@
       {
         "view": "extesterResourcesScreenshotsView",
         "contents": "No screenshots yet. ExTester saves a screenshot of VS Code when a test fails, and they appear here after the run.\nScreenshots are read from the storage folder set by the [Temp Folder](command:workbench.action.openWorkspaceSettings?%22extesterRunner.tempFolder%22) setting."
+      },
+      {
+        "view": "extesterResourcesReportsView",
+        "contents": "No failure reports yet. ExTester writes a JSON report of each failed test and hook, with its error, page object, locator and a snippet of the DOM, and they appear here after the run.\nReports are read from the storage folder set by the [Temp Folder](command:workbench.action.openWorkspaceSettings?%22extesterRunner.tempFolder%22) setting."
       },
       {
         "view": "extesterResourcesLogsView",
@@ -433,6 +477,11 @@
           "group": "navigation@1"
         },
         {
+          "command": "extester-runner.refreshReports",
+          "when": "view == extesterResourcesReportsView",
+          "group": "navigation@1"
+        },
+        {
           "command": "extester-runner.revealLogs",
           "when": "view == extesterResourcesLogsView",
           "group": "navigation@2"
@@ -443,6 +492,11 @@
           "group": "navigation@2"
         },
         {
+          "command": "extester-runner.revealReports",
+          "when": "view == extesterResourcesReportsView",
+          "group": "navigation@2"
+        },
+        {
           "command": "extester-runner.clearLogs",
           "when": "view == extesterResourcesLogsView",
           "group": "navigation@3"
@@ -450,6 +504,11 @@
         {
           "command": "extester-runner.clearScreenshots",
           "when": "view == extesterResourcesScreenshotsView",
+          "group": "navigation@3"
+        },
+        {
+          "command": "extester-runner.clearReports",
+          "when": "view == extesterResourcesReportsView",
           "group": "navigation@3"
         }
       ],
@@ -470,8 +529,18 @@
           "group": "inline"
         },
         {
+          "command": "extester-runner.deleteReportsItem",
+          "when": "view == extesterResourcesReportsView && (viewItem == reportFolder || viewItem == reportFile)",
+          "group": "inline"
+        },
+        {
           "command": "extester-runner.deleteScreenshotsItem",
           "when": "view == extesterResourcesScreenshotsView && (viewItem == screenshotFolder || viewItem == screenshotFile)",
+          "group": "1_modification"
+        },
+        {
+          "command": "extester-runner.deleteReportsItem",
+          "when": "view == extesterResourcesReportsView && (viewItem == reportFolder || viewItem == reportFile)",
           "group": "1_modification"
         },
         {
@@ -482,6 +551,11 @@
         {
           "command": "extester-runner.revealScreenshotsItem",
           "when": "view == extesterResourcesScreenshotsView && (viewItem == screenshotFolder || viewItem == screenshotFile)",
+          "group": "2_navigation"
+        },
+        {
+          "command": "extester-runner.revealReportsItem",
+          "when": "view == extesterResourcesReportsView && (viewItem == reportFolder || viewItem == reportFile)",
           "group": "2_navigation"
         }
       ],
@@ -505,11 +579,19 @@
           "when": "false"
         },
         {
+          "command": "extester-runner.clearReports",
+          "when": "false"
+        },
+        {
           "command": "extester-runner.deleteLogsItem",
           "when": "false"
         },
         {
           "command": "extester-runner.deleteScreenshotsItem",
+          "when": "false"
+        },
+        {
+          "command": "extester-runner.deleteReportsItem",
           "when": "false"
         },
         {
@@ -521,11 +603,19 @@
           "when": "false"
         },
         {
+          "command": "extester-runner.revealReports",
+          "when": "false"
+        },
+        {
           "command": "extester-runner.revealLogsItem",
           "when": "false"
         },
         {
           "command": "extester-runner.revealScreenshotsItem",
+          "when": "false"
+        },
+        {
+          "command": "extester-runner.revealReportsItem",
           "when": "false"
         }
       ]

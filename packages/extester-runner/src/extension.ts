@@ -20,6 +20,7 @@ import * as path from 'node:path';
 import { createLogger, Logger } from './logger/logger';
 import { TestFileDiscovery } from './testing/testFileDiscovery';
 import { registerCommands } from './commands/registerCommands';
+import { ReportsTreeProvider } from './providers/reportsTreeProvider';
 import { ScreenshotsTreeProvider } from './providers/screenshotsTreeProvider';
 import { LogsTreeProvider } from './providers/logsTreeProvider';
 import { TestRunManager } from './tasks/runManager';
@@ -66,6 +67,14 @@ export async function activate(context: vscode.ExtensionContext) {
 		showCollapseAll: true,
 	});
 
+	// failure reports view
+	const reportsDataProvider = new ReportsTreeProvider(logger);
+	logger.debug('Registering reports tree view.');
+	const reportsView = vscode.window.createTreeView('extesterResourcesReportsView', {
+		treeDataProvider: reportsDataProvider,
+		showCollapseAll: true,
+	});
+
 	// logs view
 	const logsDataProvider = new LogsTreeProvider(logger);
 	logger.debug('Registering logs tree view.');
@@ -89,6 +98,7 @@ export async function activate(context: vscode.ExtensionContext) {
 	// Dispose the views, the test discovery and the test controller with the extension.
 	context.subscriptions.push(
 		screenshotsView,
+		reportsView,
 		logsView,
 		runManager,
 		testFileDiscovery,
@@ -103,7 +113,7 @@ export async function activate(context: vscode.ExtensionContext) {
 	);
 
 	// Register extension commands.
-	registerCommands(context, testFileDiscovery, screenshotsDataProvider, logsDataProvider, logger);
+	registerCommands(context, testFileDiscovery, screenshotsDataProvider, logsDataProvider, reportsDataProvider, logger);
 
 	logger.info('ExTester Runner extension activated successfully.');
 }

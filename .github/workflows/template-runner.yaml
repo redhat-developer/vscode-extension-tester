@@ -100,9 +100,11 @@ jobs:
           max_attempts: 3
           command: xvfb-run --auto-servernum --server-args='-screen 0 1920x1080x24' npm run test:runner:ui
 
-      - name: 💾 Upload Screenshots
+      - name: 💾 Upload Screenshots and failure reports
         uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: runner-screenshots-${{ matrix.os }}-${{ inputs.version }}-node_${{ inputs.nodejs == 'lts/*' && 'lts' || inputs.nodejs }}
-          path: ${{ runner.temp }}/test-resources/screenshots/**/*.png
+          path: |
+            ${{ runner.temp }}/test-resources/screenshots/**/*.png
+            ${{ runner.temp }}/test-resources/reports/**/*.json

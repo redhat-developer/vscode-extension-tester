@@ -111,12 +111,13 @@ jobs:
           if-no-files-found: warn
           retention-days: 3
 
-      - name: 💾 Upload Screenshots and ChromeDriver logs
+      - name: 💾 Upload Screenshots, failure reports and ChromeDriver logs
         uses: actions/upload-artifact@v7
         if: failure()
         with:
           name: screenshots-and-logs-${{ matrix.short }}-${{ matrix.version }}-${{ inputs.test_group }}${{ inputs.hidden_window && '-hidden' || '' }}-node_${{ inputs.nodejs == 'lts/*' && 'lts' || inputs.nodejs }}
           path: |
             ${{ runner.temp }}/test-resources/screenshots/**/*.png
+            ${{ runner.temp }}/test-resources/reports/**/*.json
             ${{ runner.temp }}/test-resources/chromedriver.log
             ${{ runner.temp }}/test-resources/crashes/**

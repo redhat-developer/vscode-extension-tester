@@ -63,6 +63,12 @@ export const SCREENSHOTS_VIEW_REFRESH_BTN = 'Refresh Screenshots';
 export const SCREENSHOTS_VIEW_REVEAL_BTN = 'Reveal Screenshots in File Explorer';
 export const SCREENSHOTS_VIEW_CLEAR_BTN = 'Clear Screenshots';
 
+export const REPORTS_VIEW = 'Reports';
+export const REPORTS_VIEW_NO_REPORTS = 'No failure reports yet.';
+export const REPORTS_VIEW_REFRESH_BTN = 'Refresh Reports';
+export const REPORTS_VIEW_REVEAL_BTN = 'Reveal Reports in File Explorer';
+export const REPORTS_VIEW_CLEAR_BTN = 'Clear Reports';
+
 export const LOGS_VIEW = 'Logs';
 export const LOGS_VIEW_NO_LOGS = 'No logs yet.';
 export const LOGS_VIEW_REFRESH_BTN = 'Refresh Logs';
