@@ -3,10 +3,22 @@ name: 🎬 GitHub Action CI
 on:
   push:
     branches: [main]
-    paths: ["action/**", ".github/workflows/action.yml"]
+    paths:
+      - "action/**"
+      - "packages/extester/**"
+      - "packages/page-objects/**"
+      - "packages/locators/**"
+      - ".github/workflows/action.yml"
+      - ".github/actions/action-test-project/**"
   pull_request:
     branches: [main]
-    paths: ["action/**", ".github/workflows/action.yml"]
+    paths:
+      - "action/**"
+      - "packages/extester/**"
+      - "packages/page-objects/**"
+      - "packages/locators/**"
+      - ".github/workflows/action.yml"
+      - ".github/actions/action-test-project/**"
   workflow_dispatch:
 
 concurrency:
@@ -17,57 +29,63 @@ permissions:
   contents: read
 
 # Runs the action in ./action against the example project, the way an
-# extension repository uses it.
+# extension repository uses it, with the ExTester packages of this commit.
 jobs:
-  example:
-    name: 🧪 ${{ matrix.os }}-${{ matrix.vscode }}
-    runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
-    strategy:
-      fail-fast: false
-      matrix:
-        os: [ubuntu-latest, macos-latest, windows-latest]
-        vscode: [max]
-        # min only on Linux: the action does the same on every VS Code version, and
-        # the example project's own tests are only kept green against max elsewhere
-        include:
-          - os: ubuntu-latest
-            vscode: min
+  pack:
+    name: 📦 Pack ExTester
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
     steps:
       - name: 👷🏻 Checkout Repository
         uses: actions/checkout@v7
-
-      - name: 👷🏻 Checkout example project
-        uses: actions/checkout@v7
-        with:
-          repository: redhat-developer/vscode-extension-tester-example
-          path: example
 
       - name: ⚙️ Setup NodeJS
         uses: actions/setup-node@v7
         with:
           node-version: lts/*
+          cache: npm
 
-      - name: 🔧 Install and compile example project
-        run: npm ci --ignore-scripts && npm run compile
-        working-directory: example
+      - name: 🔧 Install
+        run: npm ci --ignore-scripts
 
-      # The example's own suite has UI tests that flake on some OS / VS Code
-      # combinations; the action only needs one test that launches VS Code.
-      - name: 🔧 Add a smoke test
-        working-directory: example
-        shell: bash
-        run: |
-          cat > src/ui-test/zz-smoke.test.ts <<'TS'
-          import { expect } from 'chai';
-          import { VSBrowser, Workbench } from 'vscode-extension-tester';
-          describe('ExTester action smoke test', () => {
-            it('launches VS Code', async () => {
-              await new Workbench().getActivityBar();
-              expect(await VSBrowser.instance.driver.getTitle()).to.not.equal('');
-            });
-          });
-          TS
+      - name: 🔧 Build
+        run: npm run build
+
+      - name: 📦 Pack
+        run: >-
+          npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP/extester-packages"
+          -w vscode-extension-tester -w @redhat-developer/page-objects -w @redhat-developer/locators
+
+      - name: 💾 Upload packages
+        uses: actions/upload-artifact@v7
+        with:
+          name: extester-packages
+          path: ${{ runner.temp }}/extester-packages/*.tgz
+          retention-days: 1
+
+  # ubuntu + max is covered by failure-artifacts and cache-hit below, so no two
+  # jobs download the same VS Code and race to save it in the cache.
+  example:
+    name: 🧪 ${{ matrix.os }}-${{ matrix.vscode }}
+    needs: [pack]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            vscode: min
+          - os: macos-latest
+            vscode: max
+          - os: windows-latest
+            vscode: max
+    steps:
+      - name: 👷🏻 Checkout Repository
+        uses: actions/checkout@v7
+
+      - name: 🔧 Prepare example project
+        uses: ./.github/actions/action-test-project
 
       - name: 🔍 Run the action
         id: extester
@@ -85,37 +103,15 @@ jobs:
 
   failure-artifacts:
     name: 🧪 failure artifacts
+    needs: [pack]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - name: 👷🏻 Checkout Repository
         uses: actions/checkout@v7
 
-      - name: 👷🏻 Checkout example project
-        uses: actions/checkout@v7
-        with:
-          repository: redhat-developer/vscode-extension-tester-example
-          path: example
-
-      - name: ⚙️ Setup NodeJS
-        uses: actions/setup-node@v7
-        with:
-          node-version: lts/*
-
-      - name: 🔧 Install and compile example project
-        run: npm ci --ignore-scripts && npm run compile
-        working-directory: example
-
-      - name: 🔧 Add a failing test
-        working-directory: example
-        run: |
-          cat > src/ui-test/zz-fail.test.ts <<'TS'
-          describe('deliberate failure', () => {
-            it('fails so the action uploads artifacts', () => {
-              throw new Error('deliberate failure');
-            });
-          });
-          TS
+      - name: 🔧 Prepare example project
+        uses: ./.github/actions/action-test-project
 
       - name: 🔍 Run the action (expected to fail)
         id: extester
@@ -135,44 +131,16 @@ jobs:
 
   cache-hit:
     name: 🧪 cache hit
-    needs: [example]
+    # failure-artifacts fills the ubuntu + max cache entry this job restores
+    needs: [failure-artifacts]
     runs-on: ubuntu-latest
     timeout-minutes: 30
     steps:
       - name: 👷🏻 Checkout Repository
         uses: actions/checkout@v7
 
-      - name: 👷🏻 Checkout example project
-        uses: actions/checkout@v7
-        with:
-          repository: redhat-developer/vscode-extension-tester-example
-          path: example
-
-      - name: ⚙️ Setup NodeJS
-        uses: actions/setup-node@v7
-        with:
-          node-version: lts/*
-
-      - name: 🔧 Install and compile example project
-        run: npm ci --ignore-scripts && npm run compile
-        working-directory: example
-
-      # The example's own suite has UI tests that flake on some OS / VS Code
-      # combinations; the action only needs one test that launches VS Code.
-      - name: 🔧 Add a smoke test
-        working-directory: example
-        shell: bash
-        run: |
-          cat > src/ui-test/zz-smoke.test.ts <<'TS'
-          import { expect } from 'chai';
-          import { VSBrowser, Workbench } from 'vscode-extension-tester';
-          describe('ExTester action smoke test', () => {
-            it('launches VS Code', async () => {
-              await new Workbench().getActivityBar();
-              expect(await VSBrowser.instance.driver.getTitle()).to.not.equal('');
-            });
-          });
-          TS
+      - name: 🔧 Prepare example project
+        uses: ./.github/actions/action-test-project
 
       # Covers projects that keep their own test command
       - name: 🔍 Run the action with the project's own command
@@ -180,6 +148,7 @@ jobs:
         uses: ./action
         with:
           working-directory: example
+          vscode-version: max
           run: ./node_modules/.bin/extest setup-and-run ./src/ui-test/zz-smoke.test.ts
 
       - name: ✅ Check VS Code and ChromeDriver came from the cache

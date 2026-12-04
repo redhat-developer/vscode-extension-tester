@@ -56,26 +56,20 @@ If your tests run through a `package.json` script, keep it and pass it as `run`:
     run: npm run ui-test
 ```
 
-The action still adds the cache, the virtual display and the failure artifacts. It passes its VS Code version to extest as `CODE_VERSION`, which overrides `--code_version` in the script, and its storage folder as `TEST_RESOURCES`, which extest uses when the script sets no `--storage`. If your script does set `--storage`, give the action the same folder in `storage`.
+The action still adds the cache, the virtual display and the failure artifacts. It passes its settings to extest through environment variables:
 
-## Inputs
+- `CODE_VERSION`, the VS Code version. It overrides `--code_version` in the script.
+- `CODE_TYPE`, the release type. extest uses it when the script passes no `--type` and the config sets no `type`.
+- `TEST_RESOURCES`, the storage folder. extest uses it when the script passes no `--storage`. If your script does set `--storage`, give the action the same folder in `storage`.
 
-| Input | Default | Description |
-| --- | --- | --- |
-| `run` | | Your own test command, such as `npm run ui-test`, instead of `extest setup-and-run`. |
-| `test-files` | config `run.testFiles` | Test files or globs, separated by spaces or new lines. |
-| `vscode-version` | config, else `max` | `max`, `min`, `latest` or a version such as `1.149.0`. |
-| `vscode-type` | config, else `stable` | `stable` or `insider`. |
-| `storage` | config, else `$TEST_RESOURCES`, else `<runner.temp>/test-resources` | Test resources folder. |
-| `extensions-dir`, `code-settings`, `mocha-config`, `install-dependencies` | | The matching `extest setup-and-run` options. |
-| `config` | `extester.config.json` | Path to the config file. |
-| `args` | | More `extest setup-and-run` arguments. |
-| `working-directory` | `.` | Folder of the extension under test. |
-| `cache` | `true` | Cache the VS Code and ChromeDriver downloads. |
-| `xvfb`, `xvfb-screen` | `true`, `1920x1080x24` | Virtual display on Linux. |
-| `upload-artifacts`, `artifact-name`, `artifact-retention-days` | `true`, generated, repository default | Failure artifact. Set `artifact-name` when a matrix runs the same job and VS Code version more than once. |
+## Inputs and outputs
 
-The action sets the outputs `vscode-version` (with `min`, `max` and `latest` resolved), `storage`, `cache-hit` and `artifact-name`.
+The full list of inputs and outputs is in the [action's README](https://github.com/redhat-developer/vscode-extension-tester/tree/main/action#inputs). The ones used most:
+
+- `test-files`, `vscode-version` (default: config, else `max`) and `vscode-type`
+- `run`, your own test command instead of `extest setup-and-run`
+- `working-directory`, when the extension is not at the repository root
+- `artifact-name`, when a matrix runs the same job and VS Code version more than once
 
 ## Without the action
 
