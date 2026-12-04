@@ -106,6 +106,8 @@ The full documentation is at [redhat-developer.github.io/vscode-extension-tester
 - [Custom Page Objects](https://redhat-developer.github.io/vscode-extension-tester/guides/custom-page-objects/)
 - [Page Object Reference](https://redhat-developer.github.io/vscode-extension-tester/objects/)
 
+For AI coding agents (Copilot, Claude Code, Cursor and others), the documentation is also published as plain text following the [llms.txt](https://llmstxt.org/) convention: [`llms.txt`](https://redhat-developer.github.io/vscode-extension-tester/llms.txt) is the index, [`llms-full.txt`](https://redhat-developer.github.io/vscode-extension-tester/llms-full.txt) holds the complete documentation including the page object reference, and [`llms-small.txt`](https://redhat-developer.github.io/vscode-extension-tester/llms-small.txt) is a shorter version for small context windows. Point your agent at `llms-full.txt` so it writes tests against the current API.
+
 For a complete, runnable project see the [vscode-extension-tester-example](https://github.com/redhat-developer/vscode-extension-tester-example) repository.
 
 ## Known issues
