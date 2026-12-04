@@ -1,3 +1,20 @@
+# Release of the ExTester npm packages (vscode-extension-tester, @redhat-developer/page-objects,
+# @redhat-developer/locators).
+#
+# The workflow has two jobs:
+# - build runs npm ci, the build, the audit and npm pack with a read-only GITHUB_TOKEN and
+#   nothing else: no secrets, no OIDC. It makes the version bump commit and the tags and hands
+#   the package tarballs plus a git bundle with the commit and tags to the release job.
+# - release installs no project dependencies and runs no install scripts. It repeats the version
+#   bump on the same base and checks that the handed-over commit has exactly that tree, then
+#   pushes with RELEASE_PAT and publishes the tarballs with npm trusted publishing (id-token:
+#   write is granted to this job only).
+#
+# The commit and tags are pushed (atomically) before anything is published, so a rejected push
+# publishes nothing. Publishing skips versions already on the registry and an existing GitHub
+# release, so a run that failed after the push can be finished by running the publish part again
+# ("Re-run failed jobs").
+
 name: 🚀 Publish ExTester
 
 on:
@@ -16,7 +33,7 @@ on:
         required: false
         type: string
       skip_publish:
-        description: "Dry-run: skip NPM publish and GitHub Release creation"
+        description: "Dry-run: build, pack and commit in the runner, but push and publish nothing (works from any branch)"
         default: false
         type: boolean
       skip_audit:
@@ -29,23 +46,43 @@ on:
         type: boolean
 
 permissions:
-  contents: write
-  # Required for npm trusted publishing: lets `npm publish` mint an OIDC token
-  # and exchange it for a short-lived registry credential.
-  id-token: write
+  contents: read
+
+concurrency:
+  group: extester-release
+  cancel-in-progress: false
+
+env:
+  EXTESTER_VERSION: ${{ github.event.inputs.extester_version }}
+  PAGE_OBJECTS_VERSION: ${{ github.event.inputs.page_objects_version }}
+  LOCATORS_VERSION: ${{ github.event.inputs.locators_version }}
+  DRY_RUN: ${{ github.event.inputs.skip_publish == 'true' }}
+  RELEASE_BRANCH: extester-release
 
 jobs:
-  release:
+  build:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
     timeout-minutes: 20
+    outputs:
+      base: ${{ steps.validate.outputs.base }}
+      tags: ${{ steps.validate.outputs.tags }}
+      primary_tag: ${{ steps.validate.outputs.primary_tag }}
 
     steps:
+      - name: 👷🏻 Checkout Repository
+        uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
       - name: ✅ Validate inputs
+        id: validate
         env:
-          EXTESTER_VERSION: ${{ github.event.inputs.extester_version }}
-          PAGE_OBJECTS_VERSION: ${{ github.event.inputs.page_objects_version }}
-          LOCATORS_VERSION: ${{ github.event.inputs.locators_version }}
+          REF: ${{ github.ref }}
         run: |
+          set -euo pipefail
           if [[ -z "$EXTESTER_VERSION" && -z "$PAGE_OBJECTS_VERSION" && -z "$LOCATORS_VERSION" ]]; then
             echo "❌ At least one version input must be provided."
             exit 1
@@ -54,47 +91,47 @@ jobs:
           for VAR_NAME in EXTESTER_VERSION PAGE_OBJECTS_VERSION LOCATORS_VERSION; do
             VAL="${!VAR_NAME}"
             if [[ -n "$VAL" && ! "$VAL" =~ $SEMVER_RE ]]; then
-              echo "❌ Invalid version for ${VAR_NAME}: '${VAL}'. Expected X.Y.Z format."
+              echo "❌ Invalid version for ${VAR_NAME}: '${VAL}'. Expected X.Y.Z."
               exit 1
             fi
           done
-          if [[ -n "$EXTESTER_VERSION" ]]; then
-            echo "EXTESTER_VERSION=$EXTESTER_VERSION" >> $GITHUB_ENV
-          fi
-          if [[ -n "$PAGE_OBJECTS_VERSION" ]]; then
-            echo "PAGE_OBJECTS_VERSION=$PAGE_OBJECTS_VERSION" >> $GITHUB_ENV
-          fi
-          if [[ -n "$LOCATORS_VERSION" ]]; then
-            echo "LOCATORS_VERSION=$LOCATORS_VERSION" >> $GITHUB_ENV
+          # Publishing only from main's copy of this workflow.
+          if [[ "$DRY_RUN" != "true" && "$REF" != "refs/heads/main" ]]; then
+            echo "::error::Releases run from main only (this run is on ${REF}). Use the dry-run option to try it on another branch."
+            exit 1
           fi
 
-      - name: 👷🏻 Checkout Repository
-        uses: actions/checkout@v7
-        with:
-          token: ${{ secrets.RELEASE_PAT }}
-          fetch-depth: 0
+          # The tags this release creates; the first one names the GitHub release.
+          TAGS=()
+          if [[ -n "$EXTESTER_VERSION" ]]; then
+            TAGS+=("v${EXTESTER_VERSION}" "vscode-extension-tester@${EXTESTER_VERSION}")
+          fi
+          if [[ -n "$PAGE_OBJECTS_VERSION" ]]; then
+            TAGS+=("@redhat-developer/page-objects@${PAGE_OBJECTS_VERSION}")
+          fi
+          if [[ -n "$LOCATORS_VERSION" ]]; then
+            TAGS+=("@redhat-developer/locators@${LOCATORS_VERSION}")
+          fi
+          git fetch --quiet --tags --force origin
+          for TAG in "${TAGS[@]}"; do
+            if git rev-parse --quiet --verify "refs/tags/${TAG}" >/dev/null; then
+              echo "::error::Tag ${TAG} already exists."
+              exit 1
+            fi
+          done
+          {
+            echo "base=$(git rev-parse HEAD)"
+            echo "tags=${TAGS[*]}"
+            echo "primary_tag=${TAGS[0]}"
+          } >> "$GITHUB_OUTPUT"
 
       - name: ⚙️ Set up Node.js
         uses: actions/setup-node@v7
         with:
           node-version: lts/*
 
-      - name: 🔖 Bump package.json versions
-        run: |
-          if [[ -n "$EXTESTER_VERSION" ]]; then
-            npm pkg set version="$EXTESTER_VERSION" --prefix packages/extester
-          fi
-          if [[ -n "$PAGE_OBJECTS_VERSION" ]]; then
-            npm pkg set version="$PAGE_OBJECTS_VERSION" --prefix packages/page-objects
-            npm pkg set "dependencies.@redhat-developer/page-objects=^${PAGE_OBJECTS_VERSION}" --prefix packages/extester
-          fi
-          if [[ -n "$LOCATORS_VERSION" ]]; then
-            npm pkg set version="$LOCATORS_VERSION" --prefix packages/locators
-            npm pkg set "dependencies.@redhat-developer/locators=^${LOCATORS_VERSION}" --prefix packages/extester
-          fi
-
-      - name: 🔧 Update package-lock.json
-        run: npm install --package-lock-only
+      - name: 🔖 Bump package.json versions and package-lock.json
+        run: .github/scripts/bump-release-versions.sh
 
       - name: 🔧 Install deps and build
         run: |
@@ -105,25 +142,30 @@ jobs:
         if: ${{ github.event.inputs.skip_audit != 'true' }}
         run: npm audit --omit=dev --audit-level=moderate
 
-      - name: 📝 Generate changelog
-        run: node .github/scripts/generate-changelog.mjs
-
-      - name: 🔧 Configure git identity
+      - name: 📦 Pack the packages
         run: |
+          set -euo pipefail
+          mkdir -p "${RUNNER_TEMP}/release/packages"
+          for dir in packages/*/; do
+            manifest="${dir}package.json"
+            [[ -f "$manifest" ]] || continue
+            if [[ "$(jq -r '.private // false' "$manifest")" == "true" ]]; then
+              continue
+            fi
+            (cd "$dir" && npm pack --pack-destination "${RUNNER_TEMP}/release/packages")
+          done
+          ls -l "${RUNNER_TEMP}/release/packages"
+
+      - name: 📌 Create the version bump commit and tags
+        env:
+          TAGS: ${{ steps.validate.outputs.tags }}
+        run: |
+          set -euo pipefail
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
 
-      - name: 📌 Create version bump commit
-        if: ${{ github.event.inputs.skip_publish != 'true' }}
-        run: |
-          # Determine commit subject version: extester takes precedence, else first non-blank
-          if [[ -n "$EXTESTER_VERSION" ]]; then
-            SUBJECT_VERSION="$EXTESTER_VERSION"
-          elif [[ -n "$PAGE_OBJECTS_VERSION" ]]; then
-            SUBJECT_VERSION="$PAGE_OBJECTS_VERSION"
-          else
-            SUBJECT_VERSION="$LOCATORS_VERSION"
-          fi
+          # Commit subject version: extester takes precedence, else first non-blank
+          SUBJECT_VERSION="${EXTESTER_VERSION:-${PAGE_OBJECTS_VERSION:-$LOCATORS_VERSION}}"
 
           # Build the body listing only released packages
           BODY=""
@@ -143,8 +185,131 @@ jobs:
             -m "$(printf '%b' "$BODY")" \
             -m "Signed-off-by: github-actions[bot] <github-actions[bot]@users.noreply.github.com>"
 
+          read -ra TAG_LIST <<< "$TAGS"
+          TAG_REFS=()
+          for TAG in "${TAG_LIST[@]}"; do
+            git tag -a "$TAG" -m "$TAG"
+            TAG_REFS+=("refs/tags/${TAG}")
+          done
+
+          # Hand the commit and the tags to the release job.
+          git branch --force "$RELEASE_BRANCH" HEAD
+          git bundle create "${RUNNER_TEMP}/release/release.bundle" "$RELEASE_BRANCH" "${TAG_REFS[@]}" "^HEAD~1"
+
+      - name: 💾 Upload packages and release commit
+        uses: actions/upload-artifact@v7
+        with:
+          name: extester-release
+          path: ${{ runner.temp }}/release
+          if-no-files-found: error
+
+  release:
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write # push the release commit and tags, create the GitHub release
+      # Required for npm trusted publishing: lets `npm publish` mint an OIDC token
+      # and exchange it for a short-lived registry credential.
+      id-token: write
+    timeout-minutes: 20
+    env:
+      BASE: ${{ needs.build.outputs.base }}
+      TAGS: ${{ needs.build.outputs.tags }}
+      PRIMARY_TAG: ${{ needs.build.outputs.primary_tag }}
+
+    steps:
+      - name: 👷🏻 Checkout the commit the build started from
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.build.outputs.base }}
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: ⚙️ Set up Node.js
+        uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+
+      - name: 📥 Download packages and release commit
+        uses: actions/download-artifact@v8
+        with:
+          name: extester-release
+          path: ${{ runner.temp }}/release
+
+      - name: 📝 Generate changelog
+        # On the base commit, before the new tags exist, as before the jobs were split.
+        run: node .github/scripts/generate-changelog.mjs
+
+      - name: ✅ Check the release commit
+        run: |
+          set -euo pipefail
+          fail() {
+            local message="$1"
+            echo "::error::${message}"
+            exit 1
+          }
+
+          # Push only the version bump: repeat it here (npm edits files only, no install
+          # scripts) and compare trees.
+          .github/scripts/bump-release-versions.sh
+          git add packages/*/package.json package-lock.json
+          EXPECTED_TREE=$(git write-tree)
+          git reset --quiet --hard
+
+          read -ra TAG_LIST <<< "$TAGS"
+          REFSPECS=("refs/heads/${RELEASE_BRANCH}:refs/heads/${RELEASE_BRANCH}")
+          for TAG in "${TAG_LIST[@]}"; do
+            REFSPECS+=("refs/tags/${TAG}:refs/tags/${TAG}")
+          done
+          git fetch --quiet "${RUNNER_TEMP}/release/release.bundle" "${REFSPECS[@]}"
+
+          [[ "$(git rev-parse "${RELEASE_BRANCH}~1")" == "$BASE" ]] || fail "The release commit is not based on ${BASE}."
+          [[ "$(git rev-parse "${RELEASE_BRANCH}^{tree}")" == "$EXPECTED_TREE" ]] ||
+            fail "The release commit holds more than the version bump: $(git diff --stat "$EXPECTED_TREE" "${RELEASE_BRANCH}^{tree}" | tail -n 1)"
+          for TAG in "${TAG_LIST[@]}"; do
+            [[ "$(git rev-parse "refs/tags/${TAG}^{commit}")" == "$(git rev-parse "$RELEASE_BRANCH")" ]] || fail "${TAG} does not point at the release commit."
+          done
+
+          # The tarballs must carry the released versions.
+          for TARBALL in "${RUNNER_TEMP}"/release/packages/*.tgz; do
+            tar -xzOf "$TARBALL" package/package.json | jq -r '"\(.name)@\(.version)"'
+          done
+          git log --oneline -2 "$RELEASE_BRANCH"
+
+      - name: 🚀 Push commit and tags
+        if: env.DRY_RUN != 'true'
+        env:
+          PUSH_TOKEN: ${{ secrets.RELEASE_PAT }}
+        run: |
+          set -euo pipefail
+          if [[ -z "$PUSH_TOKEN" ]]; then
+            echo "::error::The RELEASE_PAT secret is not set."
+            exit 1
+          fi
+          # A re-run of this job after a failed publish: the push already happened.
+          git fetch --quiet origin main
+          if git merge-base --is-ancestor "$RELEASE_BRANCH" FETCH_HEAD; then
+            echo "⏭️ The release commit is already on main"
+            exit 0
+          fi
+          read -ra TAG_LIST <<< "$TAGS"
+          TAG_REFS=()
+          for TAG in "${TAG_LIST[@]}"; do
+            TAG_REFS+=("refs/tags/${TAG}")
+          done
+          AUTH=$(printf 'x-access-token:%s' "$PUSH_TOKEN" | base64 -w0)
+          echo "::add-mask::${AUTH}"
+          # Passed through the environment for this one command: not in .git/config, not on the
+          # command line; no hooks run. Atomic: if main moved, nothing is pushed or published.
+          GIT_CONFIG_COUNT=2 \
+          GIT_CONFIG_KEY_0="http.https://github.com/.extraheader" \
+          GIT_CONFIG_VALUE_0="AUTHORIZATION: basic ${AUTH}" \
+          GIT_CONFIG_KEY_1="core.hooksPath" \
+          GIT_CONFIG_VALUE_1="/dev/null" \
+            git push --atomic origin "refs/heads/${RELEASE_BRANCH}:refs/heads/main" "${TAG_REFS[@]}"
+
       - name: 🚀 Publish to NPM registry (npmjs)
-        if: ${{ github.event.inputs.skip_publish != 'true' }}
+        if: env.DRY_RUN != 'true'
         run: |
           set -euo pipefail
 
@@ -157,73 +322,48 @@ jobs:
           fi
           echo "Publishing with npm ${npm_version}"
 
-          # Only publish packages whose version is not on the registry yet - the equivalent of
-          # `lerna publish from-package --no-private`, but through npm so the OIDC exchange runs.
-          for dir in packages/*/; do
-            manifest="${dir}package.json"
-            [[ -f "$manifest" ]] || continue
-            if [[ "$(jq -r '.private // false' "$manifest")" == "true" ]]; then
-              echo "⏭️  ${dir%/} is private, skipping"
-              continue
-            fi
-            name="$(jq -r '.name' "$manifest")"
-            version="$(jq -r '.version' "$manifest")"
+          # Publish the tarballs the build job packed and the check above verified, without
+          # running any package scripts. Versions already on the registry are skipped, so a
+          # re-run finishes a partly published release.
+          for TARBALL in "${RUNNER_TEMP}"/release/packages/*.tgz; do
+            name="$(tar -xzOf "$TARBALL" package/package.json | jq -r '.name')"
+            version="$(tar -xzOf "$TARBALL" package/package.json | jq -r '.version')"
             if npm view "${name}@${version}" version >/dev/null 2>&1; then
               echo "⏭️  ${name}@${version} is already on the registry, skipping"
               continue
             fi
             echo "🚀 Publishing ${name}@${version}"
-            (cd "$dir" && npm publish)
+            npm publish --ignore-scripts "$TARBALL"
+            echo "#### ✅ Published \`${name}@${version}\`" >> "$GITHUB_STEP_SUMMARY"
           done
 
-      - name: 🏷️ Create git tags
-        if: ${{ github.event.inputs.skip_publish != 'true' }}
-        run: |
-          if [[ -n "$EXTESTER_VERSION" ]]; then
-            git tag -a "v${EXTESTER_VERSION}" -m "v${EXTESTER_VERSION}"
-            git tag -a "vscode-extension-tester@${EXTESTER_VERSION}" -m "vscode-extension-tester@${EXTESTER_VERSION}"
-            echo "PRIMARY_TAG=v${EXTESTER_VERSION}" >> $GITHUB_ENV
-          fi
-          if [[ -n "$PAGE_OBJECTS_VERSION" ]]; then
-            git tag -a "@redhat-developer/page-objects@${PAGE_OBJECTS_VERSION}" -m "@redhat-developer/page-objects@${PAGE_OBJECTS_VERSION}"
-            if [[ -z "$EXTESTER_VERSION" ]]; then
-              echo "PRIMARY_TAG=@redhat-developer/page-objects@${PAGE_OBJECTS_VERSION}" >> $GITHUB_ENV
-            fi
-          fi
-          if [[ -n "$LOCATORS_VERSION" ]]; then
-            git tag -a "@redhat-developer/locators@${LOCATORS_VERSION}" -m "@redhat-developer/locators@${LOCATORS_VERSION}"
-            if [[ -z "$EXTESTER_VERSION" && -z "$PAGE_OBJECTS_VERSION" ]]; then
-              echo "PRIMARY_TAG=@redhat-developer/locators@${LOCATORS_VERSION}" >> $GITHUB_ENV
-            fi
-          fi
-
-      - name: 🚀 Push commit and tags
-        if: ${{ github.event.inputs.skip_publish != 'true' }}
-        run: |
-          git push origin HEAD:main
-          git push origin --tags
-
       - name: 🚀 Publish GitHub Release
-        if: ${{ github.event.inputs.skip_publish != 'true' && github.event.inputs.extester_version != '' }}
+        if: ${{ env.DRY_RUN != 'true' && github.event.inputs.extester_version != '' }}
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          DRAFT: ${{ github.event.inputs.draft }}
         run: |
-          if [ "${{ github.event.inputs.draft }}" == "true" ]; then
-            echo "Publishing release as draft..."
-            gh release create "v${EXTESTER_VERSION}" --title "v${EXTESTER_VERSION}" --notes-file CHANGELOG.md --draft
-          else
-            echo "Publishing release as a regular release..."
-            gh release create "v${EXTESTER_VERSION}" --title "v${EXTESTER_VERSION}" --notes-file CHANGELOG.md
+          if gh release view "$PRIMARY_TAG" >/dev/null 2>&1; then
+            echo "⏭️ GitHub release ${PRIMARY_TAG} already exists"
+            exit 0
           fi
+          ARGS=()
+          if [[ "$DRAFT" == "true" ]]; then
+            echo "Publishing release as draft..."
+            ARGS+=(--draft)
+          fi
+          gh release create "$PRIMARY_TAG" "${ARGS[@]}" --verify-tag --title "$PRIMARY_TAG" --notes-file CHANGELOG.md
 
       - name: 📣 Add summary
+        if: always()
         run: |
-          if [[ -n "$EXTESTER_VERSION" ]]; then
-            echo "#### ✅ Published \`vscode-extension-tester@${EXTESTER_VERSION}\`" >> $GITHUB_STEP_SUMMARY
-          fi
-          if [[ -n "$PAGE_OBJECTS_VERSION" ]]; then
-            echo "#### ✅ Published \`@redhat-developer/page-objects@${PAGE_OBJECTS_VERSION}\`" >> $GITHUB_STEP_SUMMARY
-          fi
-          if [[ -n "$LOCATORS_VERSION" ]]; then
-            echo "#### ✅ Published \`@redhat-developer/locators@${LOCATORS_VERSION}\`" >> $GITHUB_STEP_SUMMARY
-          fi
+          {
+            if [[ "$DRY_RUN" == "true" ]]; then
+              echo "#### Dry-run: nothing was pushed or published"
+            fi
+            echo "Tags: \`${TAGS}\`"
+            if [[ -f CHANGELOG.md ]]; then
+              echo
+              cat CHANGELOG.md
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
