@@ -134,12 +134,13 @@ jobs:
         run: npm ci && npm run compile
         working-directory: example
 
-      - name: 🔍 Run the action
+      # Also covers projects that keep their own test script
+      - name: 🔍 Run the action with the project's npm script
         id: extester
         uses: ./action
         with:
           working-directory: example
-          vscode-version: max
+          run: npm run ui-test
 
       - name: ✅ Check VS Code and ChromeDriver came from the cache
         shell: bash

@@ -86,8 +86,9 @@ async function main() {
 	const run = config.run ?? {};
 
 	// Same precedence as `extest setup-and-run`: CODE_VERSION env, then the
-	// action input (passed as --code_version), then the config file, then latest.
-	const requested = process.env.CODE_VERSION || input('VSCODE_VERSION') || setup.vscodeVersion || run.vscodeVersion || 'latest';
+	// action input (passed as --code_version), then the config file, then max:
+	// the newest VS Code the installed ExTester supports.
+	const requested = process.env.CODE_VERSION || input('VSCODE_VERSION') || setup.vscodeVersion || run.vscodeVersion || 'max';
 	const type = (input('VSCODE_TYPE') || setup.type || run.type || 'stable').toLowerCase();
 	if (type !== 'stable' && type !== 'insider') {
 		throw new Error(`vscode-type must be stable or insider, got: ${type}`);
