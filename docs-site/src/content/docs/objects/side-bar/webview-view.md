@@ -29,6 +29,8 @@ await webviewView.switchToFrame(5_000);
 await webviewView.switchBack();
 ```
 
+`switchToFrame()` switches into the webview view shown in the container this page object stands for, e.g. `new WebviewView(new BottomBarPanel())`. Webview views registered with `retainContextWhenHidden` stay in the page while another view is shown in their place, e.g. another bottom panel tab, so a shown webview view is preferred over hidden ones. Focus the view you want to work with first, e.g. with its `Focus on ... View` command.
+
 ## Searching for Elements Inside a Webview View
 
 Make sure when searching for and manipulating with elements inside (or outside) the webview view that you have switched webdriver to the appropriate context. Also, be aware that referencing an element from the default window while switched to the webview view (and vice versa) will throw a `StaleElementReference` error.

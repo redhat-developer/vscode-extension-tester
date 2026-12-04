@@ -28,6 +28,12 @@ export function activate(context: vscode.ExtensionContext) {
 		openTestView(col);
 	});
 
+	// Hidden webviews that retain their context stay in the DOM (#1890)
+	const retainedWebViewCommand = vscode.commands.registerCommand('extension.webview.retained', () => {
+		openTestView(vscode.ViewColumn.One, true);
+	});
+	context.subscriptions.push(retainedWebViewCommand);
+
 	const columns: vscode.ViewColumn[] = [vscode.ViewColumn.Two, vscode.ViewColumn.Three, vscode.ViewColumn.Four];
 	for (const c of columns) {
 		const webViewCmd = vscode.commands.registerCommand(`extension.webview.${c}`, async () => {
@@ -94,24 +100,22 @@ export function activate(context: vscode.ExtensionContext) {
 	);
 
 	const codelensProvider = new CodelensProvider();
-	context.subscriptions.push(vscode.languages.registerCodeLensProvider('*', codelensProvider));
 	context.subscriptions.push(
+		vscode.languages.registerCodeLensProvider('*', codelensProvider),
 		vscode.commands.registerCommand('extension.enableCodeLens', async () => {
 			await vscode.workspace.getConfiguration('testProject').update('enableCodeLens', true, true);
 		}),
-	);
-	context.subscriptions.push(
 		vscode.commands.registerCommand('extension.disableCodeLens', async () => {
 			await vscode.workspace.getConfiguration('testProject').update('enableCodeLens', false, true);
 		}),
-	);
-	context.subscriptions.push(
 		vscode.commands.registerCommand('extension.codelensAction', async (args: any) => {
 			await vscode.window.showInformationMessage(`CodeLens action clicked with args=${args}`);
 		}),
+		vscode.window.registerWebviewViewProvider('myPanelView', new MyPanelView()),
+		vscode.window.registerWebviewViewProvider('mySidePanelView', new MySidePanelView()),
+		// Hidden webview views that retain their context stay in the DOM (#1890)
+		vscode.window.registerWebviewViewProvider('myRetainedPanelView', new MyRetainedPanelView(), { webviewOptions: { retainContextWhenHidden: true } }),
 	);
-	context.subscriptions.push(vscode.window.registerWebviewViewProvider('myPanelView', new MyPanelView()));
-	context.subscriptions.push(vscode.window.registerWebviewViewProvider('mySidePanelView', new MySidePanelView()));
 
 	vscode.commands.registerCommand('extension.treeItemAction', async () => {});
 }
@@ -120,10 +124,12 @@ export function deactivate() {}
 
 let emptyViewNoContent: boolean = true;
 const emitter = new vscode.EventEmitter<undefined>();
+// Numbers the test webviews so that tests can tell them apart by title
+let webViewCount = 0;
 
-function openTestView(viewColumn: vscode.ViewColumn) {
-	const randomWebViewTitle = 'Test WebView ' + Math.floor(Math.random() * 100);
-	const panel = vscode.window.createWebviewPanel('testView', randomWebViewTitle, viewColumn);
+function openTestView(viewColumn: vscode.ViewColumn, retainContextWhenHidden: boolean = false) {
+	const webViewTitle = 'Test WebView ' + ++webViewCount;
+	const panel = vscode.window.createWebviewPanel('testView', webViewTitle, viewColumn, { retainContextWhenHidden });
 	const disposables: vscode.Disposable[] = [];
 
 	const update = (title: string) => {
@@ -140,7 +146,7 @@ function openTestView(viewColumn: vscode.ViewColumn) {
 			</body>
 			</html>`;
 	};
-	update(randomWebViewTitle);
+	update(webViewTitle);
 
 	panel.onDidDispose(
 		() => {
@@ -158,7 +164,7 @@ function openTestView(viewColumn: vscode.ViewColumn) {
 	panel.onDidChangeViewState(
 		() => {
 			if (panel.visible) {
-				update(randomWebViewTitle);
+				update(webViewTitle);
 			}
 		},
 		null,
@@ -177,5 +183,12 @@ class MySidePanelView implements vscode.WebviewViewProvider {
 	resolveWebviewView(webviewView: vscode.WebviewView): void | Thenable<void> {
 		webviewView.webview.html =
 			'<!DOCTYPE html><html><head><title>My Side Panel View</title></head><body><div><h1>Shopping Side List</h1><ul><li>Side Apple</li><li>Side Banana</li></ul></div></body></html>';
+	}
+}
+
+class MyRetainedPanelView implements vscode.WebviewViewProvider {
+	resolveWebviewView(webviewView: vscode.WebviewView): void | Thenable<void> {
+		webviewView.webview.html =
+			'<!DOCTYPE html><html><head><title>My Retained Panel View</title></head><body><div><h1>Retained List</h1><ul><li>Retained Apple</li><li>Retained Banana</li></ul></div></body></html>';
 	}
 }

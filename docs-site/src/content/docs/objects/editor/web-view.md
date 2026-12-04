@@ -28,6 +28,8 @@ await webview.switchToFrame(5_000);
 await webview.switchBack();
 ```
 
+`switchToFrame()` switches into the web view that is shown in the editor this page object stands for. Web views created with `retainContextWhenHidden` stay in the page while their tab is in the background, in the same place as the shown one, so a shown web view is preferred over hidden ones. To work with a web view in another tab, open that tab first, e.g. with `new EditorView().openEditor('title')`.
+
 ## Searching for Elements Inside a Web View
 
 Make sure when searching for and manipulating with elements inside (or outside) the web view that you have switched webdriver to the appropriate context. Also, be aware that referencing an element from the default window while switched to the web view (and vice versa) will throw a `StaleElementReference` error.

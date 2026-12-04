@@ -162,4 +162,35 @@ describe('WebviewViews', function () {
 			runTests('Shopping List', ['Apple', 'Banana']);
 		});
 	});
+
+	describe('BottomBar WebviewViews That Retain Context When Hidden', function () {
+		// A hidden webview view created with retainContextWhenHidden keeps its iframe in the
+		// DOM, in the same place as the visible one, so the page object must ignore it (#1890).
+		const views = [
+			{ command: 'My Retained Panel: Focus on My Retained Panel View View', title: 'Retained List', li: ['Retained Apple', 'Retained Banana'] },
+			{ command: 'My Panel: Focus on My Panel View View', title: 'Shopping List', li: ['Apple', 'Banana'] },
+			{ command: 'My Retained Panel: Focus on My Retained Panel View View', title: 'Retained List', li: ['Retained Apple', 'Retained Banana'] },
+		];
+
+		after(async () => {
+			await closeBottomPanel();
+		});
+
+		for (const { command, title, li } of views) {
+			describe(title, function () {
+				before(async function () {
+					this.timeout(15_000);
+					await new Workbench().executeCommand(command);
+					await waitFor(async () => new BottomBarPanel().isDisplayed(), { timeout: 5_000, message: 'BottomBarPanel did not become visible' });
+					webviewView = new WebviewView(new BottomBarPanel());
+					await webviewView.switchToFrame(10_000);
+				});
+
+				after(async () => {
+					await webviewView.switchBack();
+				});
+				runTests(title, li);
+			});
+		}
+	});
 });
