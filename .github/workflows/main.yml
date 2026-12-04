@@ -38,6 +38,7 @@ jobs:
           # path-filtered workflow never reports the required "🚦 Status Check",
           # which would block docs-only pull requests forever.
           #   docs-site/**                -> nothing to test
+          #   action/**                   -> nothing here, action.yml tests the GitHub Action
           #   packages/extester-runner/** -> runner jobs only
           #   anything else               -> full matrix (the runner rides on the framework)
           case "$GITHUB_EVENT_NAME" in
@@ -56,7 +57,7 @@ jobs:
           while IFS= read -r file; do
             [[ -z "$file" ]] && continue
             case "$file" in
-              docs-site/*) ;;
+              docs-site/* | action/*) ;;
               packages/extester-runner/*) runner=true ;;
               *)
                 core=true
