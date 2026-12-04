@@ -51,8 +51,10 @@ jobs:
       - name: 🔧 Build
         run: npm run build
 
+      # npm pack does not create the destination folder
       - name: 📦 Pack
         run: >-
+          mkdir -p "$RUNNER_TEMP/extester-packages" &&
           npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP/extester-packages"
           -w vscode-extension-tester -w @redhat-developer/page-objects -w @redhat-developer/locators
 
