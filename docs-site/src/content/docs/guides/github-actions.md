@@ -46,12 +46,25 @@ With an [`extester.config.json`](/vscode-extension-tester/guides/test-setup/) in
 
 To test against the oldest and newest VS Code that your ExTester supports, add a `vscode: [min, max]` matrix dimension and pass `vscode-version: ${{ matrix.vscode }}`.
 
+## Projects with their own test scripts
+
+If your tests run through a `package.json` script, keep it and pass it as `run`:
+
+```yaml
+- uses: redhat-developer/vscode-extension-tester/action@main
+  with:
+    run: npm run ui-test
+```
+
+The action still adds the cache, the virtual display and the failure artifacts. It passes its VS Code version to extest as `CODE_VERSION`, which overrides `--code_version` in the script, and its storage folder as `TEST_RESOURCES`, which extest uses when the script sets no `--storage`. If your script does set `--storage`, give the action the same folder in `storage`.
+
 ## Inputs
 
 | Input | Default | Description |
 | --- | --- | --- |
+| `run` | | Your own test command, such as `npm run ui-test`, instead of `extest setup-and-run`. |
 | `test-files` | config `run.testFiles` | Test files or globs, separated by spaces or new lines. |
-| `vscode-version` | config, else `latest` | `latest`, `max`, `min` or a version such as `1.149.0`. |
+| `vscode-version` | config, else `max` | `max`, `min`, `latest` or a version such as `1.149.0`. |
 | `vscode-type` | config, else `stable` | `stable` or `insider`. |
 | `storage` | config, else `$TEST_RESOURCES`, else `<runner.temp>/test-resources` | Test resources folder. |
 | `extensions-dir`, `code-settings`, `mocha-config`, `install-dependencies` | | The matching `extest setup-and-run` options. |

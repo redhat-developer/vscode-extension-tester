@@ -6,6 +6,14 @@ branding:
   color: red
 
 inputs:
+  run:
+    description: >-
+      Your own command that sets up and runs the tests, such as `npm run ui-test`, instead of `extest setup-and-run`.
+      The action still adds the virtual display, cache and failure artifacts, and passes the storage folder and VS Code
+      version through the TEST_RESOURCES and CODE_VERSION environment variables. test-files, extensions-dir,
+      code-settings, mocha-config, install-dependencies and args are ignored.
+    required: false
+    default: ""
   test-files:
     description: >-
       Test files or globs to run, one per line or separated by spaces (for example `./out/ui-test/*.test.js`).
@@ -13,7 +21,7 @@ inputs:
     required: false
     default: ""
   vscode-version:
-    description: VS Code version to test against - `latest`, `max`, `min` or a version such as `1.149.0`. Leave empty to use extester.config.json, or latest.
+    description: VS Code version to test against - `max`, `min`, `latest` or a version such as `1.149.0`. Leave empty to use extester.config.json, or max (the newest VS Code the installed ExTester supports).
     required: false
     default: ""
   vscode-type:
@@ -121,15 +129,13 @@ runs:
       shell: bash
       working-directory: ${{ inputs.working-directory }}
       env:
-        EXTESTER_VSCODE_VERSION: ${{ inputs.vscode-version }}
-        EXTESTER_VSCODE_TYPE: ${{ inputs.vscode-type }}
+        EXTESTER_VSCODE_VERSION: ${{ steps.resolve.outputs.requested-version }}
+        EXTESTER_VSCODE_TYPE: ${{ steps.resolve.outputs.vscode-type }}
         EXTESTER_CONFIG: ${{ inputs.config }}
         EXTESTER_STORAGE: ${{ steps.resolve.outputs.storage }}
       run: |
         set -euo pipefail
-        args=(--storage "$EXTESTER_STORAGE")
-        [[ -n "$EXTESTER_VSCODE_VERSION" ]] && args+=(--code_version "$EXTESTER_VSCODE_VERSION")
-        [[ -n "$EXTESTER_VSCODE_TYPE" ]] && args+=(--type "$EXTESTER_VSCODE_TYPE")
+        args=(--storage "$EXTESTER_STORAGE" --code_version "$EXTESTER_VSCODE_VERSION" --type "$EXTESTER_VSCODE_TYPE")
         [[ -n "$EXTESTER_CONFIG" ]] && args+=(--config "$EXTESTER_CONFIG")
         npx --no-install extest get-vscode "${args[@]}"
         npx --no-install extest get-chromedriver "${args[@]}"
@@ -150,9 +156,10 @@ runs:
       shell: bash
       working-directory: ${{ inputs.working-directory }}
       env:
+        EXTESTER_RUN: ${{ inputs.run }}
         EXTESTER_TEST_FILES: ${{ inputs.test-files }}
-        EXTESTER_VSCODE_VERSION: ${{ inputs.vscode-version }}
-        EXTESTER_VSCODE_TYPE: ${{ inputs.vscode-type }}
+        EXTESTER_VSCODE_VERSION: ${{ steps.resolve.outputs.requested-version }}
+        EXTESTER_VSCODE_TYPE: ${{ steps.resolve.outputs.vscode-type }}
         EXTESTER_CONFIG: ${{ inputs.config }}
         EXTESTER_STORAGE: ${{ steps.resolve.outputs.storage }}
         EXTESTER_EXTENSIONS_DIR: ${{ inputs.extensions-dir }}
@@ -164,24 +171,36 @@ runs:
         EXTESTER_XVFB_SCREEN: ${{ inputs.xvfb-screen }}
       run: |
         set -euo pipefail
-        args=(--storage "$EXTESTER_STORAGE")
-        [[ -n "$EXTESTER_VSCODE_VERSION" ]] && args+=(--code_version "$EXTESTER_VSCODE_VERSION")
-        [[ -n "$EXTESTER_VSCODE_TYPE" ]] && args+=(--type "$EXTESTER_VSCODE_TYPE")
-        [[ -n "$EXTESTER_CONFIG" ]] && args+=(--config "$EXTESTER_CONFIG")
-        [[ -n "$EXTESTER_EXTENSIONS_DIR" ]] && args+=(--extensions_dir "$EXTESTER_EXTENSIONS_DIR")
-        [[ -n "$EXTESTER_CODE_SETTINGS" ]] && args+=(--code_settings "$EXTESTER_CODE_SETTINGS")
-        [[ -n "$EXTESTER_MOCHA_CONFIG" ]] && args+=(--mocha_config "$EXTESTER_MOCHA_CONFIG")
-        [[ "$EXTESTER_INSTALL_DEPENDENCIES" == "true" ]] && args+=(--install_dependencies)
+        if [[ -n "${EXTESTER_RUN:-}" ]]; then
+          # The project's own command, such as `npm run ui-test`. The storage folder
+          # and VS Code version reach extest through the environment, so the cached
+          # VS Code is the one it uses: CODE_VERSION wins over --code_version, and
+          # TEST_RESOURCES is the default storage when the script passes no --storage.
+          export TEST_RESOURCES="$EXTESTER_STORAGE"
+          export CODE_VERSION="$EXTESTER_VSCODE_VERSION"
+          for option in test-files extensions-dir code-settings mocha-config args; do
+            var="EXTESTER_$(echo "$option" | tr 'a-z-' 'A-Z_')"
+            [[ -n "${!var:-}" ]] && echo "::warning::'$option' is ignored when 'run' is set, pass it in your command instead"
+          done
+          cmd=(bash -c "$EXTESTER_RUN")
+        else
+          args=(--storage "$EXTESTER_STORAGE" --code_version "$EXTESTER_VSCODE_VERSION" --type "$EXTESTER_VSCODE_TYPE")
+          [[ -n "$EXTESTER_CONFIG" ]] && args+=(--config "$EXTESTER_CONFIG")
+          [[ -n "$EXTESTER_EXTENSIONS_DIR" ]] && args+=(--extensions_dir "$EXTESTER_EXTENSIONS_DIR")
+          [[ -n "$EXTESTER_CODE_SETTINGS" ]] && args+=(--code_settings "$EXTESTER_CODE_SETTINGS")
+          [[ -n "$EXTESTER_MOCHA_CONFIG" ]] && args+=(--mocha_config "$EXTESTER_MOCHA_CONFIG")
+          [[ "$EXTESTER_INSTALL_DEPENDENCIES" == "true" ]] && args+=(--install_dependencies)
 
-        # Test globs and extra arguments are split on whitespace but never
-        # glob-expanded by the shell: extest expands the globs itself.
-        set -f
-        files=($EXTESTER_TEST_FILES)
-        extra=($EXTESTER_ARGS)
-        set +f
+          # Test globs and extra arguments are split on whitespace but never
+          # glob-expanded by the shell: extest expands the globs itself.
+          set -f
+          files=($EXTESTER_TEST_FILES)
+          extra=($EXTESTER_ARGS)
+          set +f
 
-        # ${a[@]+"${a[@]}"}: empty arrays under set -u on the bash 3.2 of macOS
-        cmd=(npx --no-install extest setup-and-run ${files[@]+"${files[@]}"} "${args[@]}" ${extra[@]+"${extra[@]}"})
+          # ${a[@]+"${a[@]}"}: empty arrays under set -u on the bash 3.2 of macOS
+          cmd=(npx --no-install extest setup-and-run ${files[@]+"${files[@]}"} "${args[@]}" ${extra[@]+"${extra[@]}"})
+        fi
         if [[ "$RUNNER_OS" == "Linux" && "$EXTESTER_XVFB" == "true" && -z "${DISPLAY:-}" ]]; then
           if ! command -v xvfb-run > /dev/null; then
             echo "xvfb-run not found, installing xvfb"
