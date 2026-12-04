@@ -221,13 +221,13 @@ Options:
   -c, --code_version <version>   # Version of VS Code; use `min`/`max` for the oldest/latest version supported by ExTester
   -t, --type <type>              # Type of VS Code release (stable/insider)
   --config <path>                # Path to extester.config.json configuration file
-  --default_version <version>    # Version to use when neither --code_version, CODE_VERSION nor the config sets one, instead of `latest`
+  --default_version <version>    # Stable version to use when neither --code_version, CODE_VERSION nor the config sets one, instead of `latest`
   -h, --help                     # display help for command
 ```
 
 ```json
 {
-  "extesterVersion": "8.30.0",
+  "extesterVersion": "8.31.0",
   "requestedVersion": "max",
   "vscodeVersion": "1.149.0",
   "type": "stable",
@@ -237,7 +237,7 @@ Options:
 }
 ```
 
-`requestedVersion` is `null` when nothing asked for a version and `latest` is used. Resolving `latest` asks the VS Code update service for the newest version.
+`requestedVersion` is `null` when nothing asked for a version and `latest` is used. Insider always defaults to `latest`, because `min` and `max` are stable version numbers. The command asks the VS Code update service for the versions of the release stream: it resolves `latest` and fails, as `get-vscode` would, for a version the stream does not have. Available since ExTester 8.31.0.
 
 ## How custom settings propagate
 

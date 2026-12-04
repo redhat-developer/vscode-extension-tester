@@ -464,16 +464,12 @@ export class CodeUtil {
 
 	/**
 	 * Resolve `latest` to the newest version of this release stream. Any other
-	 * version is returned unchanged.
+	 * version is checked against the stream, as {@link downloadVSCode} checks it.
+	 * @throws when the version is not available in this release stream
 	 */
 	async resolveVersion(version: string): Promise<string> {
-		if (version !== 'latest') {
-			return version;
-		}
-		if (this.availableVersions.length < 1) {
-			this.availableVersions = await this.getVSCodeVersions();
-		}
-		return this.availableVersions[0];
+		await this.checkCodeVersion(version);
+		return version === 'latest' ? this.availableVersions[0] : version;
 	}
 
 	/**
