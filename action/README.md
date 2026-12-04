@@ -9,7 +9,7 @@ Run [ExTester](https://github.com/redhat-developer/vscode-extension-tester) UI t
 
 ## Usage
 
-Install your dependencies and build your extension first; the action uses the `vscode-extension-tester` installed in your project.
+Install your dependencies and build your extension first; the action uses the `vscode-extension-tester` installed in your project, which must be newer than 8.30.0.
 
 ```yaml
 jobs:
@@ -106,7 +106,7 @@ steps:
 
 - The `CODE_VERSION` and `CODE_TYPE` environment variables work as they do for `extest`: `CODE_VERSION` overrides the VS Code version, and `CODE_TYPE` is the release type when neither the input nor the config sets one.
 - Insider builds change daily under one version number, so their cache entry is refreshed every day.
-- The action needs `vscode-extension-tester` installed in `working-directory`; it runs it with `npx --no-install extest`.
+- The action needs `vscode-extension-tester` installed in `working-directory`, in a version that has the `extest resolve` command (newer than 8.30.0). It runs it with `npx --no-install extest`. The action asks `extest resolve` which VS Code version, release type and folders the run will use, so it follows the same options, environment variables and config file as `extest` itself.
 
 ## License
 
