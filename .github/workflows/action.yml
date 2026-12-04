@@ -180,7 +180,7 @@ jobs:
         uses: ./action
         with:
           working-directory: example
-          run: npx extest setup-and-run ./src/ui-test/zz-smoke.test.ts
+          run: ./node_modules/.bin/extest setup-and-run ./src/ui-test/zz-smoke.test.ts
 
       - name: ✅ Check VS Code and ChromeDriver came from the cache
         shell: bash
