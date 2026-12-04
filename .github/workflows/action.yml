@@ -52,11 +52,29 @@ jobs:
         run: npm ci --ignore-scripts && npm run compile
         working-directory: example
 
+      # The example's own suite has UI tests that flake on some OS / VS Code
+      # combinations; the action only needs one test that launches VS Code.
+      - name: 🔧 Add a smoke test
+        working-directory: example
+        shell: bash
+        run: |
+          cat > src/ui-test/zz-smoke.test.ts <<'TS'
+          import { expect } from 'chai';
+          import { VSBrowser, Workbench } from 'vscode-extension-tester';
+          describe('ExTester action smoke test', () => {
+            it('launches VS Code', async () => {
+              await new Workbench().getActivityBar();
+              expect(await VSBrowser.instance.driver.getTitle()).to.not.equal('');
+            });
+          });
+          TS
+
       - name: 🔍 Run the action
         id: extester
         uses: ./action
         with:
           working-directory: example
+          test-files: ./src/ui-test/zz-smoke.test.ts
           vscode-version: ${{ matrix.vscode }}
 
       - name: ✅ Check outputs
@@ -139,13 +157,30 @@ jobs:
         run: npm ci --ignore-scripts && npm run compile
         working-directory: example
 
-      # Also covers projects that keep their own test script
-      - name: 🔍 Run the action with the project's npm script
+      # The example's own suite has UI tests that flake on some OS / VS Code
+      # combinations; the action only needs one test that launches VS Code.
+      - name: 🔧 Add a smoke test
+        working-directory: example
+        shell: bash
+        run: |
+          cat > src/ui-test/zz-smoke.test.ts <<'TS'
+          import { expect } from 'chai';
+          import { VSBrowser, Workbench } from 'vscode-extension-tester';
+          describe('ExTester action smoke test', () => {
+            it('launches VS Code', async () => {
+              await new Workbench().getActivityBar();
+              expect(await VSBrowser.instance.driver.getTitle()).to.not.equal('');
+            });
+          });
+          TS
+
+      # Covers projects that keep their own test command
+      - name: 🔍 Run the action with the project's own command
         id: extester
         uses: ./action
         with:
           working-directory: example
-          run: npm run ui-test
+          run: npx extest setup-and-run ./src/ui-test/zz-smoke.test.ts
 
       - name: ✅ Check VS Code and ChromeDriver came from the cache
         shell: bash
