@@ -163,7 +163,7 @@ describe('WebViews', function () {
 				}
 
 				tabs = await new EditorView().getOpenEditorTitles();
-				expect(tabs.length).equals(3);
+				expect(tabs).to.have.lengthOf(3);
 			});
 			for (let i = 0; i < 3; i++) {
 				describe(`WebView ${i}`, function () {

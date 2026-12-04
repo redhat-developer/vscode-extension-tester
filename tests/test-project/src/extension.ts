@@ -29,7 +29,7 @@ export function activate(context: vscode.ExtensionContext) {
 	});
 
 	// Hidden webviews that retain their context stay in the DOM (#1890)
-	const retainedWebViewCommand = vscode.commands.registerCommand('extension.webview.retained', async () => {
+	const retainedWebViewCommand = vscode.commands.registerCommand('extension.webview.retained', () => {
 		openTestView(vscode.ViewColumn.One, true);
 	});
 	context.subscriptions.push(retainedWebViewCommand);
@@ -100,26 +100,20 @@ export function activate(context: vscode.ExtensionContext) {
 	);
 
 	const codelensProvider = new CodelensProvider();
-	context.subscriptions.push(vscode.languages.registerCodeLensProvider('*', codelensProvider));
 	context.subscriptions.push(
+		vscode.languages.registerCodeLensProvider('*', codelensProvider),
 		vscode.commands.registerCommand('extension.enableCodeLens', async () => {
 			await vscode.workspace.getConfiguration('testProject').update('enableCodeLens', true, true);
 		}),
-	);
-	context.subscriptions.push(
 		vscode.commands.registerCommand('extension.disableCodeLens', async () => {
 			await vscode.workspace.getConfiguration('testProject').update('enableCodeLens', false, true);
 		}),
-	);
-	context.subscriptions.push(
 		vscode.commands.registerCommand('extension.codelensAction', async (args: any) => {
 			await vscode.window.showInformationMessage(`CodeLens action clicked with args=${args}`);
 		}),
-	);
-	context.subscriptions.push(vscode.window.registerWebviewViewProvider('myPanelView', new MyPanelView()));
-	context.subscriptions.push(vscode.window.registerWebviewViewProvider('mySidePanelView', new MySidePanelView()));
-	// Hidden webview views that retain their context stay in the DOM (#1890)
-	context.subscriptions.push(
+		vscode.window.registerWebviewViewProvider('myPanelView', new MyPanelView()),
+		vscode.window.registerWebviewViewProvider('mySidePanelView', new MySidePanelView()),
+		// Hidden webview views that retain their context stay in the DOM (#1890)
 		vscode.window.registerWebviewViewProvider('myRetainedPanelView', new MyRetainedPanelView(), { webviewOptions: { retainContextWhenHidden: true } }),
 	);
 
