@@ -126,7 +126,9 @@ describe('Output View/Text Views', function () {
 		it('executeCommand works as the first input of the terminal', async function () {
 			this.timeout(15_000);
 			const marker = 'extesterfirstinput';
-			await terminal.executeCommand(`echo ${marker}`, 5000);
+			// split the marker in the typed command, so that only the echoed output matches it
+			const command = process.platform === 'win32' ? `echo ('extester' + 'firstinput')` : `echo extester""firstinput`;
+			await terminal.executeCommand(command, 5000);
 			expect(await terminal.getText()).to.have.string(marker);
 		});
 

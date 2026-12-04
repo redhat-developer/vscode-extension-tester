@@ -418,7 +418,7 @@ describe('Debugging', function () {
 			try {
 				assist = await debugConsole.getContentAssist();
 			} catch (err) {
-				await VSBrowser.instance.driver.actions().keyDown(Key.CONTROL).sendKeys(Key.SPACE).perform();
+				await VSBrowser.instance.driver.actions().keyDown(Key.CONTROL).sendKeys(Key.SPACE).keyUp(Key.CONTROL).perform();
 				assist = await debugConsole.getContentAssist();
 			}
 			const list = await assist.getItems();
