@@ -108,6 +108,26 @@ export const VSCODE_VERSION_MIN = pjson.supportedVersions['vscode-min'];
 export const VSCODE_VERSION_MAX = pjson.supportedVersions['vscode-max'];
 
 /**
+ * What a setup would use, as reported by {@link ExTester.resolveSetup} and `extest resolve`.
+ */
+export interface ResolvedSetup {
+	/** Version of vscode-extension-tester */
+	extesterVersion: string;
+	/** VS Code version as requested (CODE_VERSION, option or config), or null when nothing asked for one and `latest` is used */
+	requestedVersion: string | null;
+	/** VS Code version that would be downloaded, with `min`, `max` and `latest` resolved */
+	vscodeVersion: string;
+	/** VS Code release stream */
+	type: ReleaseQuality;
+	/** Absolute path of the test resources folder */
+	storage: string;
+	/** Absolute path VS Code is unpacked to */
+	codeFolder: string;
+	/** Absolute path ChromeDriver is unpacked to */
+	chromeDriverFolder: string;
+}
+
+/**
  * ExTester
  */
 export class ExTester {
@@ -131,6 +151,26 @@ export class ExTester {
 	 */
 	async downloadCode(version: string = 'latest', noCache: boolean = false): Promise<void> {
 		return await this.code.downloadVSCode(loadCodeVersion(version), noCache);
+	}
+
+	/**
+	 * Work out, without downloading anything, which VS Code version and which
+	 * folders a setup with these options would use. Tools that wrap extest,
+	 * such as the GitHub Action, use it to key caches and find artifacts.
+	 * Resolving `latest` asks the VS Code update service for the newest version.
+	 * @param vscodeVersion requested version, as for {@link downloadCode}; `CODE_VERSION` still wins
+	 */
+	async resolveSetup(vscodeVersion?: string): Promise<ResolvedSetup> {
+		const requested = process.env.CODE_VERSION || vscodeVersion || null;
+		return {
+			extesterVersion: pjson.version,
+			requestedVersion: requested,
+			vscodeVersion: await this.code.resolveVersion(loadCodeVersion(vscodeVersion)),
+			type: this.code.getReleaseType(),
+			storage: this.code.getStorageFolder(),
+			codeFolder: this.code.getCodeFolder(),
+			chromeDriverFolder: this.chrome.getChromeDriverFolder(),
+		};
 	}
 
 	/**

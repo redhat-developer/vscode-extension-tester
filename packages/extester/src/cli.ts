@@ -224,6 +224,26 @@ program
 	);
 
 program
+	.command('resolve')
+	.description('Print the VS Code version, release type and folders that setup-and-run would use, as JSON, without downloading anything')
+	.option('-s, --storage <storage>', 'Use this folder for all test resources')
+	.option('-c, --code_version <version>', 'Version of VS Code, use `min`/`max` for the oldest/latest VS Code supported by ExTester')
+	.option('-t, --type <type>', 'Type of VS Code release (stable/insider)')
+	.option('--config <path>', 'Path to extester.config.json configuration file')
+	.option('--default_version <version>', 'Version of VS Code to use when neither --code_version, CODE_VERSION nor the config sets one, instead of `latest`')
+	.action(
+		withErrors(async (cmd) => {
+			const cfg = await loadConfig(cmd.config);
+			const setup = cfg.setup ?? {};
+			const run = cfg.run ?? {};
+			// the same options and precedence as setup-and-run
+			const extest = new ExTester(cmd.storage ?? setup.storage ?? run.storage, codeStream(cmd.type ?? setup.type ?? run.type));
+			const resolved = await extest.resolveSetup(cmd.code_version ?? setup.vscodeVersion ?? run.vscodeVersion ?? cmd.default_version);
+			process.stdout.write(`${JSON.stringify(resolved, null, 2)}\n`);
+		}),
+	);
+
+program
 	.command('setup-and-run [testFiles...]')
 	.description('Perform all setup and run tests specified by glob pattern(s)')
 	.option('-s, --storage <storage>', 'Use this folder for all test resources')
