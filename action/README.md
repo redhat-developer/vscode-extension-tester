@@ -5,11 +5,11 @@ Run [ExTester](https://github.com/redhat-developer/vscode-extension-tester) UI t
 - runs the tests under a virtual display (`xvfb-run`) on Linux, so the same step works on `ubuntu-latest`, `macos-latest` and `windows-latest`
 - caches the VS Code and ChromeDriver downloads, keyed on the OS, architecture, release type and VS Code version, and saves the cache before the tests run, so a failing run still fills it
 - runs `extest setup-and-run` with the inputs you give it
-- when the tests fail, uploads screenshots, [failure reports](https://redhat-developer.github.io/vscode-extension-tester/guides/failure-reports/), the ChromeDriver log and the VS Code logs as an artifact
+- when the tests fail, are cancelled or time out, uploads screenshots, [failure reports](https://redhat-developer.github.io/vscode-extension-tester/guides/failure-reports/), the ChromeDriver log and the VS Code logs as an artifact
 
 ## Usage
 
-Install your dependencies and build your extension first; the action uses the `vscode-extension-tester` installed in your project, which must be newer than 8.30.0.
+Install your dependencies and build your extension first; the action uses the `vscode-extension-tester` installed in your project, which must be 8.31.0 or newer.
 
 ```yaml
 jobs:
@@ -54,7 +54,7 @@ The action still resolves the VS Code version, restores or downloads VS Code and
 - `CODE_TYPE`, set to the action's `vscode-type`. extest uses it when the script passes no `--type` and extester.config.json sets no `type`.
 - `TEST_RESOURCES`, set to the action's storage folder. extest uses it when the script passes no `--storage` and extester.config.json sets no `storage`. If the script has its own `--storage`, set the action's `storage` input to the same folder, or the cache and artifacts look in the wrong place.
 
-The command runs in `bash` on every OS. `test-files`, `extensions-dir`, `code-settings`, `mocha-config`, `install-dependencies`, `args` and `config` only apply to the built-in `extest setup-and-run` and are ignored with `run`.
+The command runs in `bash` on every OS. `test-files`, `extensions-dir`, `code-settings`, `mocha-config`, `install-dependencies` and `args` only apply to the built-in `extest setup-and-run` and are ignored with `run`. `config` still decides the VS Code version, release type and storage folder the action caches and exports, so pass the same file to your command with `--config`.
 
 ### Testing against several VS Code versions
 
@@ -76,7 +76,7 @@ steps:
 | ------------------------- | ------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `run`                     |                                                                     | Your own command instead of `extest setup-and-run`, such as `npm run ui-test`. See [Projects with their own test scripts](#projects-with-their-own-test-scripts). |
 | `test-files`              | config `run.testFiles`                                              | Test files or globs, one per line or separated by spaces. The globs are expanded by ExTester, not the shell.                                                      |
-| `vscode-version`          | config, else `max`                                                  | `max`, `min`, `latest` or a version such as `1.148.0`. `min`/`max` are the oldest/newest VS Code your installed ExTester supports.                                |
+| `vscode-version`          | config, else `max` (insider: `latest`)                              | `max`, `min`, `latest` or a version such as `1.148.0`. `min`/`max` are the oldest/newest VS Code your installed ExTester supports.                                |
 | `vscode-type`             | config, else `stable`                                               | `stable` or `insider`.                                                                                                                                            |
 | `storage`                 | config, else `$TEST_RESOURCES`, else `<runner.temp>/test-resources` | Folder for VS Code, ChromeDriver, screenshots and reports. Keep it outside the extension folder so it is not packaged into the VSIX.                              |
 | `extensions-dir`          |                                                                     | `--extensions_dir`                                                                                                                                                |
@@ -89,7 +89,7 @@ steps:
 | `cache`                   | `true`                                                              | Cache the VS Code and ChromeDriver downloads.                                                                                                                     |
 | `xvfb`                    | `true`                                                              | On Linux, run under `xvfb-run` when `DISPLAY` is not set. xvfb is installed with apt when it is missing.                                                          |
 | `xvfb-screen`             | `1920x1080x24`                                                      | Virtual screen geometry.                                                                                                                                          |
-| `upload-artifacts`        | `true`                                                              | Upload screenshots, failure reports and logs when the tests fail.                                                                                                 |
+| `upload-artifacts`        | `true`                                                              | Upload screenshots, failure reports and logs when the tests fail, are cancelled or time out.                                                                      |
 | `artifact-name`           | built from job, OS, arch and VS Code version                        | Set it when a matrix runs the same job and VS Code version more than once (for example several Node versions), since artifact names must be unique in a run.      |
 | `artifact-retention-days` | repository default                                                  | Days to keep the failure artifact.                                                                                                                                |
 
@@ -106,7 +106,8 @@ steps:
 
 - The `CODE_VERSION` and `CODE_TYPE` environment variables work as they do for `extest`: `CODE_VERSION` overrides the VS Code version, and `CODE_TYPE` is the release type when neither the input nor the config sets one.
 - Insider builds change daily under one version number, so their cache entry is refreshed every day.
-- The action needs `vscode-extension-tester` installed in `working-directory`, in a version that has the `extest resolve` command (newer than 8.30.0). It runs it with `npx --no-install extest`. The action asks `extest resolve` which VS Code version, release type and folders the run will use, so it follows the same options, environment variables and config file as `extest` itself.
+- The action needs `vscode-extension-tester` 8.31.0 or newer installed in `working-directory`. It first runs that package's `extest resolve` (`node <package>/out/cli.js resolve`) to learn which VS Code version, release type and folders the run will use, so it follows the same options, environment variables and config file as `extest` itself. The downloads and tests then run with `npx --no-install extest`.
+- With no `vscode-version` anywhere, stable defaults to `max` and insider to `latest` (`min` and `max` are stable version numbers).
 
 ## License
 

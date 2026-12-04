@@ -70,7 +70,7 @@ function extestResolve(cli) {
 	if (/unknown command 'resolve'/.test(output)) {
 		const { version: installed } = require('vscode-extension-tester/package.json');
 		throw new Error(
-			`The ExTester action needs a vscode-extension-tester with \`extest resolve\`; the installed ${installed} does not have it. Update vscode-extension-tester.`,
+			`The ExTester action needs vscode-extension-tester 8.31.0 or newer (for \`extest resolve\`); the installed ${installed} does not have it.`,
 		);
 	}
 	throw new Error(`extest resolve failed:\n${output}`);
@@ -90,27 +90,24 @@ function main() {
 	// Insider keeps what was asked for: for insider `latest`, extest reads the
 	// Chromium version from VS Code's main branch, which an insider version
 	// number would not give it; the daily cache key bounds that gap to a day.
-	const codeVersion = type === 'stable' ? vscodeVersion : resolved.requestedVersion;
+	// With nothing requested, insider runs latest: extest resolve applies
+	// --default_version max to stable only.
+	const codeVersion = type === 'stable' ? vscodeVersion : (resolved.requestedVersion ?? 'latest');
 
-	// Insider builds change under the same version number, so their cache
-	// entry is refreshed daily.
-	const today = new Date().toISOString().slice(0, 10).replaceAll('-', '');
-	const key = [
-		'extester',
-		process.env.RUNNER_OS || process.platform,
-		process.env.RUNNER_ARCH || process.arch,
-		type,
-		vscodeVersion,
-		type === 'insider' ? today : '',
-	]
-		.filter(Boolean)
-		.join('-');
+	// Insider builds change under the same version number, so their entry is
+	// refreshed daily. Stable entries roll over monthly: Chrome for Testing can
+	// publish a newer ChromeDriver patch for the same VS Code, and an exact key
+	// hit never saves again, so a stale driver would otherwise be fetched anew
+	// on every run until the VS Code version changes.
+	const now = new Date().toISOString();
+	const period = type === 'insider' ? now.slice(0, 10).replaceAll('-', '') : now.slice(0, 7).replaceAll('-', '');
+	const key = ['extester', process.env.RUNNER_OS || process.platform, process.env.RUNNER_ARCH || process.arch, type, vscodeVersion, period].join('-');
 
 	// The exact folders extest unpacks into, one list for the restore and the
 	// save step: actions/cache hashes the paths into the cache version.
 	const cachePaths = [codeFolder, chromeDriverFolder].map((p) => p.replaceAll('\\', '/')).join('\n');
 
-	console.log(`ExTester ${extesterVersion}, VS Code ${type} ${resolved.requestedVersion} -> ${vscodeVersion}`);
+	console.log(`ExTester ${extesterVersion}, VS Code ${type} ${resolved.requestedVersion ?? '(default)'} -> ${vscodeVersion}`);
 	console.log(`Storage folder: ${storage}`);
 	console.log(`Cache key: ${key}`);
 
