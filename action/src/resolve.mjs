@@ -4,6 +4,7 @@
 // environment variables. Writes step outputs to $GITHUB_OUTPUT.
 // ESM (.mjs) on purpose: the action runs from inside the repository it ships
 // in, whose package.json has "type": "module".
+import crypto from 'node:crypto';
 import fs from 'node:fs';
 import https from 'node:https';
 import { createRequire } from 'node:module';
@@ -18,7 +19,13 @@ const input = (name) => (process.env[`EXTESTER_${name}`] ?? '').trim();
 
 function setOutput(name, value) {
 	const file = process.env.GITHUB_OUTPUT;
-	const line = `${name}=${value}\n`;
+	// Multi-line form with a random delimiter: a value that contains a newline
+	// (from CODE_VERSION or a matrix expression) cannot add or overwrite outputs.
+	const delimiter = `EXTESTER_${crypto.randomUUID()}`;
+	if (String(value).includes(delimiter)) {
+		throw new Error(`Output ${name} contains its delimiter`);
+	}
+	const line = `${name}<<${delimiter}\n${value}\n${delimiter}\n`;
 	if (file) {
 		fs.appendFileSync(file, line);
 	} else {
@@ -36,25 +43,42 @@ function extesterPackage() {
 	}
 }
 
-/** extester.config.json, loaded the way the extest CLI loads it where that is available. */
+/** extester.config.json found the way extest finds it: from cwd up through the parent folders. */
+function findConfigFile() {
+	for (let dir = process.cwd(); ; dir = path.dirname(dir)) {
+		const candidate = path.join(dir, 'extester.config.json');
+		if (fs.existsSync(candidate)) {
+			return candidate;
+		}
+		if (path.dirname(dir) === dir) {
+			return undefined;
+		}
+	}
+}
+
+/**
+ * extester.config.json, loaded by the installed ExTester's own loader (extends,
+ * path checks and all). Its errors fail the step: a config extest cannot read
+ * would otherwise give a cache key and storage folder extest does not use.
+ */
 async function loadConfig(extester, configPath) {
-	try {
-		const { loadConfig } = require(path.join(extester.dir, 'out', 'config.js'));
+	const loader = path.join(extester.dir, 'out', 'config.js');
+	if (fs.existsSync(loader)) {
+		const { loadConfig } = require(loader);
 		return (await loadConfig(configPath || undefined)) ?? {};
+	}
+	// ExTester versions without extester.config.json support in the CLI
+	const file = configPath || findConfigFile();
+	if (configPath && !fs.existsSync(configPath)) {
+		throw new Error(`Config file not found: ${configPath}`);
+	}
+	if (!file) {
+		return {};
+	}
+	try {
+		return JSON.parse(fs.readFileSync(file, 'utf8'));
 	} catch (err) {
-		if (configPath && fs.existsSync(configPath) === false) {
-			throw new Error(`Config file not found: ${configPath}`, { cause: err });
-		}
-		// ExTester versions without extester.config.json support, or an unreadable file
-		const file = configPath || 'extester.config.json';
-		if (!fs.existsSync(file)) {
-			return {};
-		}
-		try {
-			return JSON.parse(fs.readFileSync(file, 'utf8'));
-		} catch {
-			return {};
-		}
+		throw new Error(`Invalid ${file}: ${err.message}`, { cause: err });
 	}
 }
 
@@ -91,11 +115,17 @@ async function main() {
 	const setup = config.setup ?? {};
 	const run = config.run ?? {};
 
-	// Same precedence as `extest setup-and-run`: CODE_VERSION env, then the
-	// action input (passed as --code_version), then the config file, then max:
-	// the newest VS Code the installed ExTester supports.
-	const requested = process.env.CODE_VERSION || input('VSCODE_VERSION') || setup.vscodeVersion || run.vscodeVersion || 'max';
-	const type = (input('VSCODE_TYPE') || setup.type || run.type || 'stable').toLowerCase();
+	// Same precedence as `extest setup-and-run` (loadCodeVersion, codeStream in
+	// cli.ts). Version: CODE_VERSION env, then the action input (passed as
+	// --code_version), then the config file. Type: the input (passed as --type),
+	// then the config file, then CODE_TYPE env. Only the version's last fallback
+	// differs on purpose: max, the newest VS Code the installed ExTester supports,
+	// instead of extest's latest.
+	const requested = (process.env.CODE_VERSION || input('VSCODE_VERSION') || setup.vscodeVersion || run.vscodeVersion || 'max').trim();
+	const type = (input('VSCODE_TYPE') || setup.type || run.type || process.env.CODE_TYPE || 'stable').trim().toLowerCase();
+	if (!/^[\w.-]+$/.test(requested)) {
+		throw new Error(`Not a VS Code version: ${JSON.stringify(requested)}`);
+	}
 	if (type !== 'stable' && type !== 'insider') {
 		throw new Error(`vscode-type must be stable or insider, got: ${type}`);
 	}
@@ -136,13 +166,26 @@ async function main() {
 		.filter(Boolean)
 		.join('-');
 
+	// The version handed to extest. Stable gets the resolved version, so a
+	// release published between this step and the download cannot make extest
+	// test a VS Code other than the one in the cache key and the output.
+	// Insider keeps what was asked for: for insider `latest`, extest reads the
+	// Chromium version from VS Code's main branch, which an insider version
+	// number would not give it. A release between the steps can still slip in
+	// there, and the daily cache key keeps that window to a day.
+	const codeVersion = type === 'stable' && version !== 'latest' ? version : requested;
+
+	// One list for the restore and the save step: actions/cache hashes the
+	// paths into the cache version, so two lists that drift apart never hit.
+	const cachePaths = [`${storage}/VSCode-*`, `${storage}/Visual Studio Code*.app`, `${storage}/chromedriver-*`].join('\n');
+
 	console.log(`ExTester ${extester.pjson.version}, VS Code ${type} ${requested} -> ${version}`);
 	console.log(`Storage folder: ${storage}`);
 	console.log(`Cache key: ${key}`);
 
-	setOutput('extester-version', extester.pjson.version);
 	setOutput('vscode-version', version);
-	setOutput('requested-version', requested);
+	setOutput('code-version', codeVersion);
+	setOutput('cache-paths', cachePaths);
 	setOutput('vscode-type', type);
 	setOutput('storage', storage);
 	setOutput('cache-key', key);

@@ -11,7 +11,7 @@ inputs:
       Your own command that sets up and runs the tests, such as `npm run ui-test`, instead of `extest setup-and-run`.
       The action still adds the virtual display, cache and failure artifacts, and passes the storage folder and VS Code
       version through the TEST_RESOURCES and CODE_VERSION environment variables. test-files, extensions-dir,
-      code-settings, mocha-config, install-dependencies and args are ignored.
+      code-settings, mocha-config, install-dependencies, args and config are ignored.
     required: false
     default: ""
   test-files:
@@ -21,7 +21,7 @@ inputs:
     required: false
     default: ""
   vscode-version:
-    description: VS Code version to test against - `max`, `min`, `latest` or a version such as `1.149.0`. Leave empty to use extester.config.json, or max (the newest VS Code the installed ExTester supports).
+    description: VS Code version to test against - `max`, `min`, `latest` or a version such as `1.148.0`. Leave empty to use extester.config.json, or max (the newest VS Code the installed ExTester supports).
     required: false
     default: ""
   vscode-type:
@@ -96,7 +96,7 @@ outputs:
     description: Whether VS Code and ChromeDriver came from the cache.
     value: ${{ steps.restore.outputs.cache-hit == 'true' }}
   artifact-name:
-    description: Name of the failure artifact, when one was uploaded.
+    description: Name of the failure artifact. Set even when the tests passed and nothing was uploaded.
     value: ${{ steps.resolve.outputs.artifact-name }}
 
 runs:
@@ -120,16 +120,13 @@ runs:
       uses: actions/cache/restore@v6
       with:
         key: ${{ steps.resolve.outputs.cache-key }}
-        path: |
-          ${{ steps.resolve.outputs.storage }}/VSCode-*
-          ${{ steps.resolve.outputs.storage }}/Visual Studio Code*.app
-          ${{ steps.resolve.outputs.storage }}/chromedriver-*
+        path: ${{ steps.resolve.outputs.cache-paths }}
 
     - name: Download VS Code and ChromeDriver
       shell: bash
       working-directory: ${{ inputs.working-directory }}
       env:
-        EXTESTER_VSCODE_VERSION: ${{ steps.resolve.outputs.requested-version }}
+        EXTESTER_VSCODE_VERSION: ${{ steps.resolve.outputs.code-version }}
         EXTESTER_VSCODE_TYPE: ${{ steps.resolve.outputs.vscode-type }}
         EXTESTER_CONFIG: ${{ inputs.config }}
         EXTESTER_STORAGE: ${{ steps.resolve.outputs.storage }}
@@ -147,10 +144,7 @@ runs:
       continue-on-error: true
       with:
         key: ${{ steps.resolve.outputs.cache-key }}
-        path: |
-          ${{ steps.resolve.outputs.storage }}/VSCode-*
-          ${{ steps.resolve.outputs.storage }}/Visual Studio Code*.app
-          ${{ steps.resolve.outputs.storage }}/chromedriver-*
+        path: ${{ steps.resolve.outputs.cache-paths }}
 
     - name: Run ExTester tests
       shell: bash
@@ -158,7 +152,7 @@ runs:
       env:
         EXTESTER_RUN: ${{ inputs.run }}
         EXTESTER_TEST_FILES: ${{ inputs.test-files }}
-        EXTESTER_VSCODE_VERSION: ${{ steps.resolve.outputs.requested-version }}
+        EXTESTER_VSCODE_VERSION: ${{ steps.resolve.outputs.code-version }}
         EXTESTER_VSCODE_TYPE: ${{ steps.resolve.outputs.vscode-type }}
         EXTESTER_CONFIG: ${{ inputs.config }}
         EXTESTER_STORAGE: ${{ steps.resolve.outputs.storage }}
@@ -172,16 +166,22 @@ runs:
       run: |
         set -euo pipefail
         if [[ -n "${EXTESTER_RUN:-}" ]]; then
-          # The project's own command, such as `npm run ui-test`. The storage folder
-          # and VS Code version reach extest through the environment, so the cached
-          # VS Code is the one it uses: CODE_VERSION wins over --code_version, and
-          # TEST_RESOURCES is the default storage when the script passes no --storage.
+          # The project's own command, such as `npm run ui-test`. The storage folder,
+          # VS Code version and release type reach extest through the environment, so
+          # the cached VS Code is the one it uses: CODE_VERSION wins over
+          # --code_version, and TEST_RESOURCES is the default storage when the script
+          # passes no --storage.
           export TEST_RESOURCES="$EXTESTER_STORAGE"
           export CODE_VERSION="$EXTESTER_VSCODE_VERSION"
-          for option in test-files extensions-dir code-settings mocha-config args; do
+          # extest reads CODE_TYPE only when neither --type nor the config sets a type
+          export CODE_TYPE="$EXTESTER_VSCODE_TYPE"
+          for option in test-files extensions-dir code-settings mocha-config args config; do
             var="EXTESTER_$(echo "$option" | tr 'a-z-' 'A-Z_')"
             [[ -n "${!var:-}" ]] && echo "::warning::'$option' is ignored when 'run' is set, pass it in your command instead"
           done
+          if [[ "$EXTESTER_INSTALL_DEPENDENCIES" == "true" ]]; then
+            echo "::warning::'install-dependencies' is ignored when 'run' is set, pass --install_dependencies in your command instead"
+          fi
           cmd=(bash -c "$EXTESTER_RUN")
         else
           args=(--storage "$EXTESTER_STORAGE" --code_version "$EXTESTER_VSCODE_VERSION" --type "$EXTESTER_VSCODE_TYPE")
