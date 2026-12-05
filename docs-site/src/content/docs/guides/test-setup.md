@@ -211,7 +211,7 @@ Options:
 
 ### Print the Resolved Setup
 
-Print, as JSON and without downloading anything, which VS Code version, release type and folders `setup-and-run` would use with the same options, environment variables and config file. Tools that wrap ExTester, such as CI actions, use it to key caches and find screenshots and reports.
+Print, as JSON and without downloading anything, which VS Code version, release type and folders `setup-and-run` would use with the same options, environment variables and config file. Tools that wrap ExTester, such as the [GitHub Action](/vscode-extension-tester/guides/github-actions/), use it to key caches and find screenshots and reports.
 
 ```shell
 Usage: extest resolve [options]
