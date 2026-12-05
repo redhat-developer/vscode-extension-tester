@@ -1,0 +1,168 @@
+name: 🎬 GitHub Action CI
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "action/**"
+      - "packages/extester/**"
+      - "packages/page-objects/**"
+      - "packages/locators/**"
+      - ".github/workflows/action.yml"
+      - ".github/actions/action-test-project/**"
+  pull_request:
+    branches: [main]
+    paths:
+      - "action/**"
+      - "packages/extester/**"
+      - "packages/page-objects/**"
+      - "packages/locators/**"
+      - ".github/workflows/action.yml"
+      - ".github/actions/action-test-project/**"
+  workflow_dispatch:
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+# Runs the action in ./action against the example project, the way an
+# extension repository uses it, with the ExTester packages of this commit.
+jobs:
+  pack:
+    name: 📦 Pack ExTester
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: 👷🏻 Checkout Repository
+        uses: actions/checkout@v7
+
+      - name: ⚙️ Setup NodeJS
+        uses: actions/setup-node@v7
+        with:
+          node-version: lts/*
+          cache: npm
+
+      - name: 🔧 Install
+        run: npm ci --ignore-scripts
+
+      - name: 🔧 Build
+        run: npm run build
+
+      # npm pack does not create the destination folder
+      - name: 📦 Pack
+        run: >-
+          mkdir -p "$RUNNER_TEMP/extester-packages" &&
+          npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP/extester-packages"
+          -w vscode-extension-tester -w @redhat-developer/page-objects -w @redhat-developer/locators
+
+      - name: 💾 Upload packages
+        uses: actions/upload-artifact@v7
+        with:
+          name: extester-packages
+          path: ${{ runner.temp }}/extester-packages/*.tgz
+          retention-days: 1
+
+  # ubuntu + max is covered by failure-artifacts and cache-hit below, so no two
+  # jobs download the same VS Code and race to save it in the cache.
+  example:
+    name: 🧪 ${{ matrix.os }}-${{ matrix.type || 'stable' }}-${{ matrix.vscode || 'default' }}
+    needs: [pack]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            vscode: min
+          - os: macos-latest
+            vscode: max
+          - os: windows-latest
+            vscode: max
+          # insider latest. The version is set because the example's
+          # extester.config.json pins the stable `max`, which the insider stream
+          # does not have. Allowed to fail, since insider builds can break on
+          # their own.
+          - os: ubuntu-latest
+            vscode: latest
+            type: insider
+            experimental: true
+    continue-on-error: ${{ matrix.experimental == true }}
+    steps:
+      - name: 👷🏻 Checkout Repository
+        uses: actions/checkout@v7
+
+      - name: 🔧 Prepare example project
+        uses: ./.github/actions/action-test-project
+
+      - name: 🔍 Run the action
+        id: extester
+        uses: ./action
+        with:
+          working-directory: example
+          test-files: ./src/ui-test/zz-smoke.test.ts
+          vscode-version: ${{ matrix.vscode }}
+          vscode-type: ${{ matrix.type }}
+
+      - name: ✅ Check outputs
+        shell: bash
+        run: |
+          echo "vscode-version=${{ steps.extester.outputs.vscode-version }} cache-hit=${{ steps.extester.outputs.cache-hit }}"
+          test -n "${{ steps.extester.outputs.vscode-version }}"
+
+  failure-artifacts:
+    name: 🧪 failure artifacts
+    needs: [pack]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: 👷🏻 Checkout Repository
+        uses: actions/checkout@v7
+
+      - name: 🔧 Prepare example project
+        uses: ./.github/actions/action-test-project
+
+      - name: 🔍 Run the action (expected to fail)
+        id: extester
+        continue-on-error: true
+        uses: ./action
+        with:
+          working-directory: example
+          test-files: ./src/ui-test/zz-fail.test.ts
+          vscode-version: max
+          artifact-retention-days: 1
+
+      - name: ✅ Check the run failed and left a screenshot
+        shell: bash
+        run: |
+          test "${{ steps.extester.outcome }}" = failure
+          find "${{ steps.extester.outputs.storage }}/screenshots" -name '*.png' | grep .
+
+  cache-hit:
+    name: 🧪 cache hit
+    # failure-artifacts fills the ubuntu + max cache entry this job restores
+    needs: [failure-artifacts]
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: 👷🏻 Checkout Repository
+        uses: actions/checkout@v7
+
+      - name: 🔧 Prepare example project
+        uses: ./.github/actions/action-test-project
+
+      # Covers projects that keep their own test command
+      - name: 🔍 Run the action with the project's own command
+        id: extester
+        uses: ./action
+        with:
+          working-directory: example
+          vscode-version: max
+          run: ./node_modules/.bin/extest setup-and-run ./src/ui-test/zz-smoke.test.ts
+
+      - name: ✅ Check VS Code and ChromeDriver came from the cache
+        shell: bash
+        run: test "${{ steps.extester.outputs.cache-hit }}" = true

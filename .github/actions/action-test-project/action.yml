@@ -1,0 +1,59 @@
+name: ExTester action test project
+description: >-
+  Prepares the example project for the GitHub Action CI: checks it out to ./example, installs the
+  ExTester packages built from this commit into it, compiles it and adds the test files the jobs run.
+
+runs:
+  using: composite
+  steps:
+    - name: 👷🏻 Checkout example project
+      uses: actions/checkout@v7
+      with:
+        repository: redhat-developer/vscode-extension-tester-example
+        path: example
+
+    - name: ⚙️ Setup NodeJS
+      uses: actions/setup-node@v7
+      with:
+        node-version: lts/*
+
+    - name: 📥 Download ExTester packages
+      uses: actions/download-artifact@v8
+      with:
+        name: extester-packages
+        path: ${{ runner.temp }}/extester-packages
+
+    # The packages built from this commit, so a change under packages/ that
+    # breaks the action (config loader, supportedVersions, storage layout)
+    # fails here instead of after the release reaches every user of @main.
+    - name: 🔧 Install example project with this commit's ExTester
+      shell: bash
+      working-directory: example
+      run: |
+        npm ci --ignore-scripts
+        npm install --no-save --ignore-scripts "$RUNNER_TEMP"/extester-packages/*.tgz
+        npm run compile
+
+    # The example's own suite has UI tests that flake on some OS / VS Code
+    # combinations; the action needs one passing and one failing test.
+    - name: 🔧 Add the smoke and failing tests
+      shell: bash
+      working-directory: example
+      run: |
+        cat > src/ui-test/zz-smoke.test.ts <<'TS'
+        import { expect } from 'chai';
+        import { VSBrowser, Workbench } from 'vscode-extension-tester';
+        describe('ExTester action smoke test', () => {
+          it('launches VS Code', async () => {
+            await new Workbench().getActivityBar();
+            expect(await VSBrowser.instance.driver.getTitle()).to.not.equal('');
+          });
+        });
+        TS
+        cat > src/ui-test/zz-fail.test.ts <<'TS'
+        describe('deliberate failure', () => {
+          it('fails so the action uploads artifacts', () => {
+            throw new Error('deliberate failure');
+          });
+        });
+        TS

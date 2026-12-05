@@ -1,0 +1,231 @@
+name: ExTester UI tests
+description: Run VS Code extension UI tests with ExTester, with a virtual display on Linux, cached VS Code and ChromeDriver downloads, and test artifacts on failure.
+author: Red Hat Developer
+branding:
+  icon: check-square
+  color: red
+
+inputs:
+  run:
+    description: >-
+      Your own command that sets up and runs the tests, such as `npm run ui-test`, instead of `extest setup-and-run`.
+      The action still adds the virtual display, cache and failure artifacts, and passes the storage folder and VS Code
+      version through the TEST_RESOURCES and CODE_VERSION environment variables. test-files, extensions-dir,
+      code-settings, mocha-config, install-dependencies and args are ignored; config is still used to resolve the version, type and storage, so pass the same file to your command.
+    required: false
+    default: ""
+  test-files:
+    description: >-
+      Test files or globs to run, one per line or separated by spaces (for example `./out/ui-test/*.test.js`).
+      Leave empty to use `run.testFiles` from extester.config.json.
+    required: false
+    default: ""
+  vscode-version:
+    description: VS Code version to test against - `max`, `min`, `latest` or a version such as `1.148.0`. Leave empty to use extester.config.json, or else max (the newest VS Code the installed ExTester supports) for stable and latest for insider.
+    required: false
+    default: ""
+  vscode-type:
+    description: VS Code release type, `stable` or `insider`. Leave empty to use extester.config.json, or stable.
+    required: false
+    default: ""
+  storage:
+    description: Folder for all test resources (VS Code, ChromeDriver, screenshots, reports). Defaults to extester.config.json, then $TEST_RESOURCES, then `<runner.temp>/test-resources`.
+    required: false
+    default: ""
+  extensions-dir:
+    description: Folder VS Code uses for extensions (`--extensions_dir`).
+    required: false
+    default: ""
+  code-settings:
+    description: Path to a settings.json for the test instance (`--code_settings`).
+    required: false
+    default: ""
+  mocha-config:
+    description: Path to a Mocha configuration file (`--mocha_config`).
+    required: false
+    default: ""
+  install-dependencies:
+    description: Install the extensions your extension depends on from the Marketplace (`--install_dependencies`).
+    required: false
+    default: "false"
+  config:
+    description: Path to extester.config.json, when it is not in the working directory.
+    required: false
+    default: ""
+  args:
+    description: More arguments for `extest setup-and-run`, for example `--log_level Debug --open_resource ./workspace`.
+    required: false
+    default: ""
+  working-directory:
+    description: Folder of the extension under test, where vscode-extension-tester is installed.
+    required: false
+    default: "."
+  cache:
+    description: Cache the VS Code and ChromeDriver downloads, keyed on the OS, architecture, release type and VS Code version.
+    required: false
+    default: "true"
+  xvfb:
+    description: On Linux, run the tests under xvfb-run when no display is set.
+    required: false
+    default: "true"
+  xvfb-screen:
+    description: Screen geometry of the virtual display.
+    required: false
+    default: "1920x1080x24"
+  upload-artifacts:
+    description: When the tests fail, are cancelled or time out, upload screenshots, failure reports and logs as an artifact.
+    required: false
+    default: "true"
+  artifact-name:
+    description: Name of the failure artifact. Defaults to one built from the job, OS, architecture and VS Code version; set it when a matrix runs the same job and VS Code version more than once.
+    required: false
+    default: ""
+  artifact-retention-days:
+    description: Days to keep the failure artifact. Leave empty for the repository default.
+    required: false
+    default: ""
+
+outputs:
+  vscode-version:
+    description: The VS Code version the tests ran against.
+    value: ${{ steps.resolve.outputs.vscode-version }}
+  storage:
+    description: The test resources folder.
+    value: ${{ steps.resolve.outputs.storage }}
+  cache-hit:
+    description: Whether VS Code and ChromeDriver came from the cache.
+    value: ${{ steps.restore.outputs.cache-hit == 'true' }}
+  artifact-name:
+    description: Name of the failure artifact. Set even when the tests passed and nothing was uploaded.
+    value: ${{ steps.resolve.outputs.artifact-name }}
+
+runs:
+  using: composite
+  steps:
+    - name: Resolve VS Code version and storage
+      id: resolve
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        EXTESTER_VSCODE_VERSION: ${{ inputs.vscode-version }}
+        EXTESTER_VSCODE_TYPE: ${{ inputs.vscode-type }}
+        EXTESTER_STORAGE: ${{ inputs.storage }}
+        EXTESTER_CONFIG: ${{ inputs.config }}
+        EXTESTER_ARTIFACT_NAME: ${{ inputs.artifact-name }}
+      run: node "$GITHUB_ACTION_PATH/src/resolve.mjs"
+
+    - name: Restore VS Code and ChromeDriver
+      id: restore
+      if: inputs.cache == 'true'
+      uses: actions/cache/restore@v6
+      with:
+        key: ${{ steps.resolve.outputs.cache-key }}
+        path: ${{ steps.resolve.outputs.cache-paths }}
+
+    # Only to fill the cache before the tests run: setup-and-run downloads
+    # whatever is missing itself, so on a hit or without the cache it is skipped.
+    - name: Download VS Code and ChromeDriver
+      if: inputs.cache == 'true' && steps.restore.outputs.cache-hit != 'true'
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        EXTESTER_VSCODE_VERSION: ${{ steps.resolve.outputs.code-version }}
+        EXTESTER_VSCODE_TYPE: ${{ steps.resolve.outputs.vscode-type }}
+        EXTESTER_CONFIG: ${{ inputs.config }}
+        EXTESTER_STORAGE: ${{ steps.resolve.outputs.storage }}
+      run: |
+        set -euo pipefail
+        args=(--storage "$EXTESTER_STORAGE" --code_version "$EXTESTER_VSCODE_VERSION" --type "$EXTESTER_VSCODE_TYPE")
+        [[ -n "$EXTESTER_CONFIG" ]] && args+=(--config "$EXTESTER_CONFIG")
+        npx --no-install extest get-vscode "${args[@]}"
+        npx --no-install extest get-chromedriver "${args[@]}"
+
+    # Saved right after the download, so a failing test run still fills the cache.
+    - name: Save VS Code and ChromeDriver
+      if: inputs.cache == 'true' && steps.restore.outputs.cache-hit != 'true'
+      uses: actions/cache/save@v6
+      continue-on-error: true
+      with:
+        key: ${{ steps.resolve.outputs.cache-key }}
+        path: ${{ steps.resolve.outputs.cache-paths }}
+
+    - name: Run ExTester tests
+      shell: bash
+      working-directory: ${{ inputs.working-directory }}
+      env:
+        EXTESTER_RUN: ${{ inputs.run }}
+        EXTESTER_TEST_FILES: ${{ inputs.test-files }}
+        EXTESTER_VSCODE_VERSION: ${{ steps.resolve.outputs.code-version }}
+        EXTESTER_VSCODE_TYPE: ${{ steps.resolve.outputs.vscode-type }}
+        EXTESTER_CONFIG: ${{ inputs.config }}
+        EXTESTER_STORAGE: ${{ steps.resolve.outputs.storage }}
+        EXTESTER_EXTENSIONS_DIR: ${{ inputs.extensions-dir }}
+        EXTESTER_CODE_SETTINGS: ${{ inputs.code-settings }}
+        EXTESTER_MOCHA_CONFIG: ${{ inputs.mocha-config }}
+        EXTESTER_INSTALL_DEPENDENCIES: ${{ inputs.install-dependencies }}
+        EXTESTER_ARGS: ${{ inputs.args }}
+        EXTESTER_XVFB: ${{ inputs.xvfb }}
+        EXTESTER_XVFB_SCREEN: ${{ inputs.xvfb-screen }}
+      run: |
+        set -euo pipefail
+        if [[ -n "${EXTESTER_RUN:-}" ]]; then
+          # The project's own command, such as `npm run ui-test`. The storage folder,
+          # VS Code version and release type reach extest through the environment, so
+          # the cached VS Code is the one it uses: CODE_VERSION wins over
+          # --code_version, and TEST_RESOURCES is the default storage when the script
+          # passes no --storage.
+          export TEST_RESOURCES="$EXTESTER_STORAGE"
+          export CODE_VERSION="$EXTESTER_VSCODE_VERSION"
+          # extest reads CODE_TYPE only when neither --type nor the config sets a type
+          export CODE_TYPE="$EXTESTER_VSCODE_TYPE"
+          for option in test-files extensions-dir code-settings mocha-config args; do
+            var="EXTESTER_$(echo "$option" | tr 'a-z-' 'A-Z_')"
+            [[ -n "${!var:-}" ]] && echo "::warning::'$option' is ignored when 'run' is set, pass it in your command instead"
+          done
+          if [[ "$EXTESTER_INSTALL_DEPENDENCIES" == "true" ]]; then
+            echo "::warning::'install-dependencies' is ignored when 'run' is set, pass --install_dependencies in your command instead"
+          fi
+          cmd=(bash -c "$EXTESTER_RUN")
+        else
+          args=(--storage "$EXTESTER_STORAGE" --code_version "$EXTESTER_VSCODE_VERSION" --type "$EXTESTER_VSCODE_TYPE")
+          [[ -n "$EXTESTER_CONFIG" ]] && args+=(--config "$EXTESTER_CONFIG")
+          [[ -n "$EXTESTER_EXTENSIONS_DIR" ]] && args+=(--extensions_dir "$EXTESTER_EXTENSIONS_DIR")
+          [[ -n "$EXTESTER_CODE_SETTINGS" ]] && args+=(--code_settings "$EXTESTER_CODE_SETTINGS")
+          [[ -n "$EXTESTER_MOCHA_CONFIG" ]] && args+=(--mocha_config "$EXTESTER_MOCHA_CONFIG")
+          [[ "$EXTESTER_INSTALL_DEPENDENCIES" == "true" ]] && args+=(--install_dependencies)
+
+          # Test globs and extra arguments are split on whitespace but never
+          # glob-expanded by the shell: extest expands the globs itself.
+          set -f
+          files=($EXTESTER_TEST_FILES)
+          extra=($EXTESTER_ARGS)
+          set +f
+
+          # ${a[@]+"${a[@]}"}: empty arrays under set -u on the bash 3.2 of macOS
+          cmd=(npx --no-install extest setup-and-run ${files[@]+"${files[@]}"} "${args[@]}" ${extra[@]+"${extra[@]}"})
+        fi
+        if [[ "$RUNNER_OS" == "Linux" && "$EXTESTER_XVFB" == "true" && -z "${DISPLAY:-}" ]]; then
+          if ! command -v xvfb-run > /dev/null; then
+            echo "xvfb-run not found, installing xvfb"
+            sudo apt-get update -qq && sudo apt-get install -y -qq xvfb
+          fi
+          cmd=(xvfb-run --auto-servernum --server-args="-screen 0 $EXTESTER_XVFB_SCREEN" "${cmd[@]}")
+        fi
+        echo "${cmd[*]}"
+        "${cmd[@]}"
+
+    - name: Upload screenshots, failure reports and logs
+      # cancelled() too: a job that hits timeout-minutes, usually because VS Code
+      # hung, is the one that needs its screenshots and logs most
+      if: (failure() || cancelled()) && inputs.upload-artifacts == 'true' && steps.resolve.outputs.storage != ''
+      uses: actions/upload-artifact@v7
+      with:
+        name: ${{ steps.resolve.outputs.artifact-name }}
+        retention-days: ${{ inputs.artifact-retention-days }}
+        if-no-files-found: ignore
+        path: |
+          ${{ steps.resolve.outputs.storage }}/screenshots/**
+          ${{ steps.resolve.outputs.storage }}/reports/**
+          ${{ steps.resolve.outputs.storage }}/chromedriver.log
+          ${{ steps.resolve.outputs.storage }}/crashes/**
+          ${{ steps.resolve.outputs.storage }}/settings/logs/**
