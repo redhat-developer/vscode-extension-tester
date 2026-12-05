@@ -82,10 +82,12 @@ jobs:
             vscode: max
           - os: windows-latest
             vscode: max
-          # insider with no version: resolves latest, not a stable max. Allowed
-          # to fail, since insider builds can break on their own.
+          # insider latest. The version is set because the example's
+          # extester.config.json pins the stable `max`, which the insider stream
+          # does not have. Allowed to fail, since insider builds can break on
+          # their own.
           - os: ubuntu-latest
-            vscode: ""
+            vscode: latest
             type: insider
             experimental: true
     continue-on-error: ${{ matrix.experimental == true }}
