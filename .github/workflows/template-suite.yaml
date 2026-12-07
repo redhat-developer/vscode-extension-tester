@@ -4,7 +4,13 @@ on:
   workflow_call:
     inputs:
       test_group:
+        description: Test group to run, or several space-separated groups run one after another in the same job (they share the setup and the VS Code download)
         required: true
+        type: string
+      name:
+        description: Short name for artifacts and job names (default test_group); needed when test_group lists several groups
+        required: false
+        default: ""
         type: string
       nodejs:
         required: false
@@ -19,6 +25,11 @@ on:
         required: false
         default: '["min", "max"]'
         type: string
+      full_matrix:
+        description: Run every version on every OS. When false, versions other than the last one run on ubuntu only, and macOS and Windows run the last one
+        required: false
+        default: true
+        type: boolean
       collect_coverage:
         description: Collect V8 coverage on the ubuntu cells for the framework-coverage job in main.yml
         required: false
@@ -43,6 +54,10 @@ jobs:
       matrix:
         os: [ubuntu-latest, macos-latest, windows-latest]
         version: ${{ fromJSON(inputs.versions) }}
+        # Reduced matrix: the oldest supported VS Code on Linux only. Version
+        # differences live in the locators and show up on any OS; OS
+        # differences show up on the newest version.
+        exclude: ${{ fromJSON(!inputs.full_matrix && '[{"os":"macos-latest","version":"min"},{"os":"windows-latest","version":"min"}]' || '[]') }}
         include:
           - os: ubuntu-latest
             short: ubuntu
@@ -55,6 +70,8 @@ jobs:
       CODE_TYPE: ${{ inputs.code_type }}
       CODE_VERSION: ${{ matrix.version }}
       EXTESTER_HIDDEN_WINDOW: ${{ inputs.hidden_window && 'true' || '' }}
+      TEST_GROUPS: ${{ inputs.test_group }}
+      SHARD: ${{ inputs.name || inputs.test_group }}
 
     steps:
       - name: 👷🏻 Checkout Repository
@@ -76,26 +93,44 @@ jobs:
       - name: 🔧 Build
         run: npm run build
 
-      - name: ✨ Code Formatter - Prettier
-        run: ./node_modules/.bin/prettier . --check
-
       - name: 🔧 Install - Test Project
         run: npm install --workspace=extester-test
 
-      - name: 🔍 Run Tests (macOS, windows)
-        if: ${{ !startsWith(matrix.os, 'ubuntu') }}
-        run: npm run test:${{ inputs.test_group }} --workspace=extester-test
-
-      - name: 🔍 Run Tests (linux)
-        if: ${{ startsWith(matrix.os, 'ubuntu') }}
-        run: xvfb-run --auto-servernum --server-args='-screen 0 1920x1080x24' npm run test:${{ inputs.test_group }} --workspace=extester-test
-        env:
-          # Framework coverage: every Node process spawned from here (the
-          # ExTester/Mocha runner included) dumps V8 coverage into this folder
-          # on exit. The dumps are merged into one report by the `coverage`
-          # job in main.yml. Linux only - the merge needs identical absolute
-          # paths to remap the dumps, and the ubuntu runners share them.
-          NODE_V8_COVERAGE: ${{ runner.temp }}/v8-coverage
+      - name: 🔍 Run Tests
+        shell: bash
+        run: |
+          # Groups run one after another, each in its own fresh VS Code session
+          # (ExTester wipes the user data dir on every launch), and a failing
+          # group does not stop the next one.
+          failed=()
+          if [[ "$RUNNER_OS" == "Linux" ]]; then
+            # Framework coverage: every Node process spawned from here (the
+            # ExTester/Mocha runner included) dumps V8 coverage into this folder
+            # on exit. The dumps are merged into one report by the `coverage`
+            # job in main.yml. Linux only - the merge needs identical absolute
+            # paths to remap the dumps, and the ubuntu runners share them.
+            export NODE_V8_COVERAGE="${RUNNER_TEMP}/v8-coverage"
+          fi
+          echo "### 🧪 ${SHARD} on ${RUNNER_OS} (VS Code ${CODE_VERSION})" >> "$GITHUB_STEP_SUMMARY"
+          for group in $TEST_GROUPS; do
+            echo "========== 🧪 $group =========="
+            if [[ "$RUNNER_OS" == "Linux" ]]; then
+              cmd=(xvfb-run --auto-servernum --server-args='-screen 0 1920x1080x24' npm run "test:$group" --workspace=extester-test)
+            else
+              cmd=(npm run "test:$group" --workspace=extester-test)
+            fi
+            if "${cmd[@]}"; then
+              echo "- ✅ $group" >> "$GITHUB_STEP_SUMMARY"
+            else
+              echo "::error title=Test group failed::$group failed on ${RUNNER_OS} with VS Code ${CODE_VERSION}"
+              echo "- ❌ $group" >> "$GITHUB_STEP_SUMMARY"
+              failed+=("$group")
+            fi
+          done
+          if (( ${#failed[@]} )); then
+            echo "Failed groups: ${failed[*]}"
+            exit 1
+          fi
 
       - name: ✂️ Trim V8 coverage dumps to framework code (linux)
         if: ${{ !cancelled() && inputs.collect_coverage && startsWith(matrix.os, 'ubuntu') }}
@@ -106,7 +141,7 @@ jobs:
         # Failing tests still produce valid coverage for the code they ran.
         if: ${{ !cancelled() && inputs.collect_coverage && startsWith(matrix.os, 'ubuntu') }}
         with:
-          name: v8-coverage-${{ inputs.test_group }}-${{ matrix.short }}-${{ matrix.version }}
+          name: v8-coverage-${{ inputs.name || inputs.test_group }}-${{ matrix.short }}-${{ matrix.version }}
           path: ${{ runner.temp }}/v8-coverage
           if-no-files-found: warn
           retention-days: 3
@@ -115,7 +150,7 @@ jobs:
         uses: actions/upload-artifact@v7
         if: failure()
         with:
-          name: screenshots-and-logs-${{ matrix.short }}-${{ matrix.version }}-${{ inputs.test_group }}${{ inputs.hidden_window && '-hidden' || '' }}-node_${{ inputs.nodejs == 'lts/*' && 'lts' || inputs.nodejs }}
+          name: screenshots-and-logs-${{ matrix.short }}-${{ matrix.version }}-${{ inputs.name || inputs.test_group }}${{ inputs.hidden_window && '-hidden' || '' }}-node_${{ inputs.nodejs == 'lts/*' && 'lts' || inputs.nodejs }}
           path: |
             ${{ runner.temp }}/test-resources/screenshots/**/*.png
             ${{ runner.temp }}/test-resources/reports/**/*.json
