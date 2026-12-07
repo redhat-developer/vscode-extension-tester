@@ -17,7 +17,7 @@
 
 import { AbstractElement } from '../AbstractElement';
 import { TitleBar } from '../..';
-import { By, WebElement } from 'selenium-webdriver';
+import { By, WebElement, error } from 'selenium-webdriver';
 
 /**
  * Page object for the window controls part of the title bar. VS Code draws these buttons only
@@ -35,7 +35,7 @@ export class WindowControls extends AbstractElement {
 	 */
 	async minimize(): Promise<void> {
 		const minButton = await this.findElement(WindowControls.locators.WindowControls.minimize);
-		await minButton.click();
+		await WindowControls.press(minButton);
 	}
 
 	/**
@@ -82,8 +82,24 @@ export class WindowControls extends AbstractElement {
 		if (buttons.length === 0) {
 			return false;
 		}
-		await buttons[0].click();
+		await WindowControls.press(buttons[0]);
 		return true;
+	}
+
+	/**
+	 * Click a window control button. In some workbench versions (seen in VSCodium 1.143 on
+	 * Windows and Linux) the title bar's drag region lies over the buttons and takes a WebDriver
+	 * click, so the click is then dispatched on the button itself, where VS Code listens for it.
+	 */
+	private static async press(button: WebElement): Promise<void> {
+		try {
+			await button.click();
+		} catch (err) {
+			if (!(err instanceof error.ElementClickInterceptedError)) {
+				throw err;
+			}
+			await button.getDriver().executeScript('arguments[0].click();', button);
+		}
 	}
 
 	/**
@@ -92,6 +108,6 @@ export class WindowControls extends AbstractElement {
 	 */
 	async close(): Promise<void> {
 		const closeButton = await this.findElement(WindowControls.locators.WindowControls.close);
-		await closeButton.click();
+		await WindowControls.press(closeButton);
 	}
 }
