@@ -67,6 +67,24 @@ User documentation lives in `docs-site/` and is published to the [documentation 
 
 The root `README.md` is also the README of the `vscode-extension-tester` npm package: `packages/extester/README.md` is generated from it by the package `build` script and is not tracked in git, so edit the root file only.
 
+#### Writing a blog post
+
+The documentation site has a [blog](https://redhat-developer.github.io/vscode-extension-tester/blog/) for release announcements, deep dives and tips, built with [starlight-blog](https://starlight-blog-docs.vercel.app/). To publish a post, open a pull request that adds a Markdown file to `docs-site/src/content/docs/blog/`; the file name becomes the URL (`blog/my-post.md` is published at `/blog/my-post/`). A post needs at least a `title` and a `date`:
+
+```md
+---
+title: Testing webviews with ExTester
+date: 2026-12-08
+authors: djelinek
+tags: [webviews, tips]
+excerpt: A short summary shown in the post list.
+---
+
+Post content in Markdown.
+```
+
+`authors` refers to an entry in the `authors` map of the `starlightBlog` plugin in `docs-site/astro.config.mjs`: add yourself there in your first post, or give the author inline as `authors: { name: 'Jane Doe', url: 'https://github.com/janedoe' }`. Link to documentation pages with site paths such as `/vscode-extension-tester/guides/hidden-window/`, so the link validator can check them. Run `npm run dev` in `docs-site/` to preview the post at http://localhost:4321/vscode-extension-tester/blog/.
+
 ### Pull Requests
 
 Having made and tested your changes, we recommend committing them into a new branch:
