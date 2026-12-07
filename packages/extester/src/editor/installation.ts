@@ -1,0 +1,196 @@
+/**
+ * Licensed to the Apache Software Foundation (ASF) under one or more
+ * contributor license agreements.  See the NOTICE file distributed with
+ * this work for additional information regarding copyright ownership.
+ * The ASF licenses this file to You under the Apache License, Version 2.0
+ * (the "License", destination); you may not use this file except in compliance with
+ * the License.  You may obtain a copy of the License at
+ *
+ *      https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import { ExtensionGallery, ProductJson } from './types';
+
+/** What an installation folder holds, before a profile and versions are attached */
+export interface InstallationLayout {
+	/** Installation root: the `.app` bundle on macOS, the folder with the executable elsewhere */
+	root: string;
+	/** Folder holding `product.json`, `package.json` and `out/cli.js` */
+	appFolder: string;
+	product: ProductJson;
+	/** `version` from the app's package.json, where VS Code keeps its version */
+	packageVersion: string | undefined;
+	/** undefined when no executable is found */
+	executablePath: string | undefined;
+	cliPath: string;
+}
+
+/**
+ * Pull the VS Code version out of a version string: `1.126.0+bob2.3.0` and
+ * `1.149.0-insider` give `1.126.0` and `1.149.0`. Undefined when there is none.
+ */
+export function parseBaseVersion(version: string | undefined): string | undefined {
+	const match = /^(\d+\.\d+\.\d+)/.exec(version?.trim() ?? '');
+	return match?.[1];
+}
+
+/** Where extensions installed by ID come from, by the `extensionsGallery` of product.json */
+export function getExtensionGallery(product: ProductJson): ExtensionGallery {
+	const url = product.extensionsGallery?.serviceUrl;
+	if (!url) {
+		return 'none';
+	}
+	if (url.includes('marketplace.visualstudio.com')) {
+		return 'Visual Studio Marketplace';
+	}
+	if (url.includes('open-vsx.org')) {
+		return 'Open VSX';
+	}
+	return 'custom';
+}
+
+/** Expand `~` and `%VAR%` in a path; undefined when a variable is not set */
+export function expandLocation(location: string, env: NodeJS.ProcessEnv = process.env, home: string = os.homedir()): string | undefined {
+	let missing = false;
+	let expanded = location.replace(/%([^%]+)%/g, (_, name: string) => {
+		const value = env[name];
+		if (!value) {
+			missing = true;
+		}
+		return value ?? '';
+	});
+	if (expanded.startsWith('~/')) {
+		expanded = path.join(home, expanded.substring(2));
+	}
+	return missing ? undefined : path.normalize(expanded);
+}
+
+/** Folders that may hold product.json for an installation root */
+function appFolderCandidates(root: string, platform: NodeJS.Platform): string[] {
+	if (platform === 'darwin') {
+		return [path.join(root, 'Contents', 'Resources', 'app')];
+	}
+	const candidates = [path.join(root, 'resources', 'app')];
+	if (platform === 'win32' && isDirectory(root)) {
+		// since VS Code 1.109 the app sits in a folder named after the commit
+		for (const entry of fs.readdirSync(root, { withFileTypes: true })) {
+			if (entry.isDirectory()) {
+				candidates.push(path.join(root, entry.name, 'resources', 'app'));
+			}
+		}
+	}
+	return candidates;
+}
+
+function isDirectory(file: string): boolean {
+	try {
+		return fs.statSync(file).isDirectory();
+	} catch {
+		return false;
+	}
+}
+
+function isFile(file: string): boolean {
+	try {
+		return fs.statSync(file).isFile();
+	} catch {
+		return false;
+	}
+}
+
+function readJson<T>(file: string): T | undefined {
+	try {
+		return JSON.parse(fs.readFileSync(file, 'utf-8')) as T;
+	} catch {
+		return undefined;
+	}
+}
+
+/** The Electron executable of an installation */
+function findExecutable(root: string, product: ProductJson, platform: NodeJS.Platform, given?: string): string | undefined {
+	const candidates: string[] = [];
+	if (platform === 'darwin') {
+		const macOsDir = path.join(root, 'Contents', 'MacOS');
+		const plist = path.join(root, 'Contents', 'Info.plist');
+		if (isFile(plist)) {
+			const match = /<key>CFBundleExecutable<\/key>\s*<string>([^<]+)<\/string>/.exec(fs.readFileSync(plist, 'utf-8'));
+			if (match) {
+				candidates.push(path.join(macOsDir, match[1]));
+			}
+		}
+		for (const name of [product.nameShort, product.nameLong, 'Electron']) {
+			if (name) {
+				candidates.push(path.join(macOsDir, name));
+			}
+		}
+		// an app bundle carries exactly one executable in Contents/MacOS
+		if (isDirectory(macOsDir)) {
+			const files = fs.readdirSync(macOsDir).filter((entry) => isFile(path.join(macOsDir, entry)));
+			if (files.length === 1) {
+				candidates.push(path.join(macOsDir, files[0]));
+			}
+		}
+	} else {
+		if (given && path.dirname(given) === root && (platform !== 'win32' || given.toLowerCase().endsWith('.exe'))) {
+			candidates.push(given);
+		}
+		const names = platform === 'win32' ? [product.nameShort, product.nameLong, product.applicationName] : [product.applicationName];
+		for (const name of names) {
+			if (name) {
+				candidates.push(path.join(root, platform === 'win32' ? `${name}.exe` : name));
+			}
+		}
+	}
+	return candidates.find(isFile);
+}
+
+/**
+ * Read the layout of an installation root. Undefined when the folder holds no product.json.
+ * @param given the path a user pointed at inside the installation, if any (e.g. the executable)
+ */
+export function readInstallationLayout(root: string, platform: NodeJS.Platform = process.platform, given?: string): InstallationLayout | undefined {
+	const appFolder = appFolderCandidates(root, platform).find((dir) => isFile(path.join(dir, 'product.json')));
+	if (!appFolder) {
+		return undefined;
+	}
+	const product = readJson<ProductJson>(path.join(appFolder, 'product.json')) ?? {};
+	const packageVersion = readJson<{ version?: string }>(path.join(appFolder, 'package.json'))?.version;
+	return {
+		root,
+		appFolder,
+		product,
+		packageVersion,
+		executablePath: findExecutable(root, product, platform, given),
+		cliPath: path.join(appFolder, 'out', 'cli.js'),
+	};
+}
+
+/**
+ * Find the installation root from a path inside it, such as the executable or the
+ * `bin/<name>` launcher that `/usr/bin/<name>` links to.
+ */
+export function findInstallationLayout(start: string, platform: NodeJS.Platform = process.platform): InstallationLayout | undefined {
+	const given = fs.realpathSync(start);
+	let current = given;
+	for (let i = 0; i < 5; i++) {
+		const layout = readInstallationLayout(current, platform, given);
+		if (layout) {
+			return layout;
+		}
+		const parent = path.dirname(current);
+		if (parent === current) {
+			break;
+		}
+		current = parent;
+	}
+	return undefined;
+}

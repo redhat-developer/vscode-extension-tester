@@ -1,0 +1,120 @@
+/**
+ * Licensed to the Apache Software Foundation (ASF) under one or more
+ * contributor license agreements.  See the NOTICE file distributed with
+ * this work for additional information regarding copyright ownership.
+ * The ASF licenses this file to You under the Apache License, Version 2.0
+ * (the "License", destination); you may not use this file except in compliance with
+ * the License.  You may obtain a copy of the License at
+ *
+ *      https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+/**
+ * The editor adapter layer. ExTester tests extensions in VS Code or in an editor built on it.
+ * Everything that differs between editors sits behind these interfaces:
+ *
+ * - an {@link EditorProfile} says what an editor is (how to recognize it, which VS Code it is
+ *   built on, its settings);
+ * - an {@link EditorDistribution} says how ExTester downloads it, for editors it may download;
+ * - an {@link EditorInstallation} describes the editor a run uses: plain data that the rest of
+ *   ExTester reads.
+ *
+ * Nothing outside this folder needs to know which editor it is working with.
+ */
+
+/** Release stream of an editor */
+export enum ReleaseQuality {
+	Stable = 'stable',
+	Insider = 'insider',
+}
+
+/** The fields of an editor's `product.json` that ExTester reads */
+export interface ProductJson {
+	nameShort?: string;
+	nameLong?: string;
+	applicationName?: string;
+	dataFolderName?: string;
+	urlProtocol?: string;
+	quality?: string;
+	/** The editor's version, in editors that record it in product.json (VS Code keeps it in package.json) */
+	version?: string;
+	/** VS Code version an editor is built on, in editors that number their own releases */
+	vscodeVersion?: string;
+	extensionsGallery?: { serviceUrl?: string };
+}
+
+/** Where extensions installed by ID come from */
+export type ExtensionGallery = 'Visual Studio Marketplace' | 'Open VSX' | 'custom' | 'none';
+
+/** Runtime components bundled in an editor */
+export type RuntimeComponent = 'chromium' | 'electron';
+
+/**
+ * An editor on disk, resolved for a run. Plain data: it can be logged, printed by
+ * `extest resolve` and passed to another process as JSON.
+ */
+export interface EditorInstallation {
+	/** Id of the {@link EditorProfile} that describes the editor */
+	profileId: string;
+	/** Name for logs */
+	displayName: string;
+	/** Installation root: the `.app` bundle on macOS, the folder with the executable elsewhere */
+	root: string;
+	/** The Electron executable ChromeDriver launches */
+	executablePath: string;
+	/** VS Code's `out/cli.js`, run with ELECTRON_RUN_AS_NODE to manage extensions */
+	cliPath: string;
+	/** The editor's `product.json` */
+	product: ProductJson;
+	/** The editor's own version */
+	editorVersion: string;
+	/** VS Code version the editor is built on: picks locators and default settings */
+	baseVersion: string;
+	quality: ReleaseQuality;
+	/** Where extensions installed by ID come from */
+	gallery: ExtensionGallery;
+}
+
+/** How ExTester downloads an editor. Only editors whose terms allow it have one. */
+export interface EditorDistribution {
+	/** Versions of a release stream, newest first */
+	versions(quality: ReleaseQuality): Promise<string[]>;
+	/** Folder the editor unpacks to inside the storage folder */
+	installFolder(storage: string, quality: ReleaseQuality): string;
+	/** Download and unpack a version into {@link installFolder} */
+	download(version: string, quality: ReleaseQuality, storage: string, noCache: boolean): Promise<void>;
+	/**
+	 * Version of a bundled runtime component, looked up without the binary (e.g. in a manifest).
+	 * @param requested the version as asked for, e.g. `latest`
+	 */
+	componentVersion?(component: RuntimeComponent, version: string, quality: ReleaseQuality, requested: string, storage: string): Promise<string | undefined>;
+}
+
+/**
+ * What ExTester knows about one editor. A profile has no state: implement it once per editor,
+ * usually by extending {@link BaseEditorProfile}, and register it in an {@link EditorRegistry}.
+ */
+export interface EditorProfile {
+	/** Id used by `--editor` */
+	readonly id: string;
+	/** Name for logs */
+	readonly displayName: string;
+	/** How ExTester downloads the editor; absent when it has to be installed */
+	readonly distribution?: EditorDistribution;
+	/** Whether a `product.json` belongs to this editor */
+	matches(product: ProductJson): boolean;
+	/** VS Code version the editor is built on, read from its product.json and package.json version */
+	baseVersion(product: ProductJson, packageVersion: string | undefined): string | undefined;
+	/** Default install locations on a platform, `~` and `%VAR%` not yet expanded */
+	installLocations(platform: NodeJS.Platform): string[];
+	/** Settings over ExTester's defaults (and under the user's own) */
+	settings(baseVersion: string): Record<string, unknown>;
+	/** Arguments added to every launch */
+	launchArgs(baseVersion: string): string[];
+}
