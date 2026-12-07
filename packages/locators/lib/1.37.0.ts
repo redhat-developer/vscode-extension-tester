@@ -274,6 +274,9 @@ const menu = {
 		itemElement: By.className('menubar-menu-button'),
 		itemLabel: 'aria-label',
 		title: By.className('window-title'),
+		overflowButton: By.xpath(
+			`.//div[contains(concat(' ', normalize-space(@class), ' '), ' menubar-menu-button ')][div[contains(concat(' ', normalize-space(@class), ' '), ' toolbar-toggle-more ')]]`,
+		),
 	},
 	WindowControls: {
 		constructor: By.className('window-controls-container'),

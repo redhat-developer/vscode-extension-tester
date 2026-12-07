@@ -21,9 +21,11 @@ const titleBar = new TitleBar();
 const exists = await titleBar.hasItem("File");
 // get a handle for an item
 const item = await titleBar.getItem("File");
-// get all displayed items
+// get all items
 const items = await titleBar.getItems();
 ```
+
+When the window is too narrow for the whole menu bar, VS Code moves the menus that do not fit into a **More** (`...`) menu. `hasItem`, `getItem`, `getItems` and `select` still find those menus by name: selecting one opens the More menu and then the menu of that name, so `titleBar.select('Help', 'Show All Commands')` works at any window width. The More button itself is not returned as an item.
 
 ## Get Displayed Title
 

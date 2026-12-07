@@ -15,7 +15,7 @@
  * limitations under the License.
  */
 
-import { Key } from 'selenium-webdriver';
+import { Key, WebElement } from 'selenium-webdriver';
 import { WindowControls, ContextMenu } from '../..';
 import { Menu } from './Menu';
 import { MenuItem } from './MenuItem';
@@ -29,13 +29,21 @@ export class TitleBar extends Menu {
 	}
 
 	/**
-	 * Get title bar item by name
+	 * Get title bar item by name.
+	 *
+	 * When the window is too narrow for the whole menu bar, VS Code hides the menus that do not fit
+	 * and shows them in the "More" (...) menu instead. Such an item is still returned: selecting it
+	 * opens the "More" menu and then its submenu of the same name.
+	 *
 	 * @param name name of the item to search by
 	 * @returns Promise resolving to TitleBarItem object
 	 */
 	async getItem(name: string): Promise<TitleBarItem | undefined> {
 		try {
-			await this.findElement(TitleBar.locators.TitleBar.itemConstructor(name));
+			const element = await this.findElement(TitleBar.locators.TitleBar.itemConstructor(name));
+			if (!(await element.isDisplayed()) && (await this.getOverflowButton())) {
+				return await new TitleBarItem(name, this, true).wait();
+			}
 			return await new TitleBarItem(name, this).wait();
 		} catch (err) {
 			return undefined;
@@ -43,17 +51,25 @@ export class TitleBar extends Menu {
 	}
 
 	/**
-	 * Get all title bar items
+	 * Get all title bar items, including the menus that only fit in the "More" (...) menu
+	 * of a narrow window. The "More" button itself is not an item.
 	 * @returns Promise resolving to array of TitleBarItem objects
 	 */
 	async getItems(): Promise<TitleBarItem[]> {
 		const items: TitleBarItem[] = [];
 		const elements = await this.findElements(TitleBar.locators.TitleBar.itemElement);
+		const overflowButton = await this.getOverflowButton();
 
 		for (const element of elements) {
 			try {
+				if (overflowButton && (await WebElement.equals(element, overflowButton))) {
+					continue;
+				}
+				const label = (await element.getAttribute(TitleBar.locators.TitleBar.itemLabel))!;
 				if (await element.isDisplayed()) {
-					items.push(await new TitleBarItem((await element.getAttribute(TitleBar.locators.TitleBar.itemLabel))!, this).wait());
+					items.push(await new TitleBarItem(label, this).wait());
+				} else if (overflowButton) {
+					items.push(new TitleBarItem(label, this, true));
 				}
 			} catch (e: any) {
 				if (e.name === 'StaleElementReferenceError') {
@@ -80,19 +96,69 @@ export class TitleBar extends Menu {
 	getWindowControls(): WindowControls {
 		return new WindowControls(this);
 	}
+
+	/**
+	 * Find the visible "More" (...) button VS Code shows when some menus do not fit the title bar
+	 * @returns the button, or undefined when every menu fits
+	 */
+	private async getOverflowButton(): Promise<WebElement | undefined> {
+		const buttons = await this.findElements(TitleBar.locators.TitleBar.overflowButton);
+		for (const button of buttons) {
+			try {
+				if (await button.isDisplayed()) {
+					return button;
+				}
+			} catch (e: any) {
+				if (e.name !== 'StaleElementReferenceError') {
+					throw e;
+				}
+			}
+		}
+		return undefined;
+	}
 }
 
 /**
  * Page object representing an item of the custom VS Code title bar
  */
 export class TitleBarItem extends MenuItem {
-	constructor(label: string, parent: Menu) {
-		super(TitleBar.locators.TitleBar.itemConstructor(label), parent);
+	private readonly overflowed: boolean;
+
+	/**
+	 * @param label label of the menu, e.g. 'File'
+	 * @param parent the title bar
+	 * @param overflowed true when the menu does not fit the title bar and is reached through
+	 * the "More" (...) menu; the item then wraps the "More" button
+	 */
+	constructor(label: string, parent: Menu, overflowed: boolean = false) {
+		super(overflowed ? TitleBar.locators.TitleBar.overflowButton : TitleBar.locators.TitleBar.itemConstructor(label), parent);
 		this.parent = parent;
 		this.label = label;
+		this.overflowed = overflowed;
+	}
+
+	/**
+	 * Whether the menu did not fit the title bar when this item was created, so VS Code shows it
+	 * in the "More" (...) menu instead
+	 */
+	isOverflowed(): boolean {
+		return this.overflowed;
 	}
 
 	async select(): Promise<ContextMenu> {
+		const menu = await this.open();
+		if (!this.overflowed) {
+			return menu;
+		}
+		const submenu = await menu.getItem(this.label);
+		if (!submenu) {
+			await menu.close();
+			throw new Error(`Title bar menu '${this.label}' was not found in the 'More' (...) menu`);
+		}
+		return (await submenu.select()) as ContextMenu;
+	}
+
+	private async open(): Promise<ContextMenu> {
 		const openMenus = await this.getDriver().findElements(TitleBar.locators.ContextMenu.constructor);
 		if (openMenus.length > 0 && (await openMenus[0].isDisplayed())) {
 			await this.getDriver().actions().sendKeys(Key.ESCAPE).perform();

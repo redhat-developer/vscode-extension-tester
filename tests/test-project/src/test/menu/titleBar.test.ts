@@ -17,7 +17,7 @@
 
 import { expect } from 'chai';
 import * as path from 'path';
-import { ActivityBar, TitleBar, ContextMenu, TitleBarItem, EditorView, VSBrowser } from 'vscode-extension-tester';
+import { ActivityBar, TitleBar, ContextMenu, TitleBarItem, EditorView, InputBox, VSBrowser, WindowSize } from 'vscode-extension-tester';
 
 (process.platform === 'darwin' ? describe.skip : describe)('TitleBar', function () {
 	let bar: TitleBar;
@@ -93,6 +93,60 @@ import { ActivityBar, TitleBar, ContextMenu, TitleBarItem, EditorView, VSBrowser
 		this.timeout(15000);
 		const menu = (await bar.select('File', 'Open Recent', 'Reopen Closed Editor')) as ContextMenu;
 		expect(menu).is.undefined;
+	});
+
+	// #646: in a narrow window VS Code moves the menus that do not fit into a "More" (...) menu
+	describe('narrow window', function () {
+		this.timeout(60000);
+		let original: WindowSize;
+		let wasMaximized: boolean;
+
+		before(async function () {
+			original = await VSBrowser.instance.getSize();
+			wasMaximized = await VSBrowser.instance.isMaximized();
+			// VS Code's minimum width: too narrow for the whole menu bar
+			await VSBrowser.instance.setSize(400, 600);
+			bar = new TitleBar();
+			await VSBrowser.instance.driver.wait(async () => (await bar.getItem('Help'))?.isOverflowed(), 5000, 'Help menu did not move to the More menu');
+		});
+
+		after(async function () {
+			await new InputBox().cancel().catch(() => undefined);
+			if (wasMaximized) {
+				await VSBrowser.instance.maximize();
+			} else {
+				await VSBrowser.instance.setSize(original.width, original.height);
+			}
+			bar = new TitleBar();
+		});
+
+		it('getItems still returns all top menu items, without the More button', async function () {
+			const items = await bar.getItems();
+			const labels = await Promise.all(items.map((item) => item.getLabel()));
+			expect(labels).contains.members(['File', 'Edit', 'Selection', 'View', 'Go', 'Run', 'Help']);
+			expect(labels).not.contains('More');
+			expect(items.some((item) => item.isOverflowed())).is.true;
+		});
+
+		it('hasItem returns true for a menu in the More menu', async function () {
+			expect(await bar.hasItem('Help')).is.true;
+		});
+
+		it('select opens a menu that is in the More menu', async function () {
+			const menu = (await bar.select('Help')) as ContextMenu;
+			expect(await menu.isDisplayed()).is.true;
+			expect(await menu.hasItem('Show All Commands')).is.true;
+			await menu.close();
+		});
+
+		it('select clicks the right item of a menu in the More menu', async function () {
+			const menu = await bar.select('Help', 'Show All Commands');
+			expect(menu).is.undefined;
+			const input = await InputBox.create();
+			// the command palette, not another Help item, opened
+			expect(await input.getText()).to.equal('>');
+			await input.cancel();
+		});
 	});
 
 	describe('TitleBarItem', function () {
