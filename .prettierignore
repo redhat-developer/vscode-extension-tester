@@ -7,3 +7,5 @@ test-extensions/
 CODEOWNERS
 AGENTS.md
 docs-site/
+# built webpack bundles whose source maps must match byte for byte
+packages/extester/test-fixtures/**/bundle-*/
