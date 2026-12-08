@@ -107,6 +107,37 @@ describe('Coverage of bundled extensions (#1463)', function () {
 			assert.ok(sources.includes(pathToFileURL(path.join(project, 'src', 'extension.ts')).href), sources.join(', '));
 		});
 
+		it('adds the .map file the sourceMappingURL comment names when Node found none', async () => {
+			await fs.copy(path.join(FIXTURE, 'bundle-default'), path.join(project, 'dist'));
+			await fs.copy(path.join(FIXTURE, 'src'), path.join(project, 'src'));
+			const script = pathToFileURL(path.join(project, 'dist', 'extension.js')).href;
+			const coverage = { result: [{ url: script }] };
+
+			assert.ok(normalizeBundleSourceMaps(coverage, project));
+			assert.ok((coverage as any)['source-map-cache'][script].data.sources.includes(pathToFileURL(path.join(project, 'src', 'greet.ts')).href));
+		});
+
+		it('ignores a .map file a previous build left next to a minified bundle', async () => {
+			// a development build wrote the map, then a production build without source maps replaced the bundle
+			await fs.copy(path.join(FIXTURE, 'bundle-hidden', 'extension.js'), path.join(project, 'dist', 'extension.js'));
+			await fs.copy(path.join(FIXTURE, 'bundle-default', 'extension.js.map'), path.join(project, 'dist', 'extension.js.map'));
+			const script = pathToFileURL(path.join(project, 'dist', 'extension.js')).href;
+			const coverage = { result: [{ url: script }] };
+
+			assert.strictEqual(normalizeBundleSourceMaps(coverage, project), false);
+			assert.strictEqual((coverage as any)['source-map-cache'], undefined);
+		});
+
+		it('ignores the .map file next to a bundle whose comment names another source map', async () => {
+			const bundle = await fs.readFile(path.join(FIXTURE, 'bundle-hidden', 'extension.js'), 'utf-8');
+			await fs.outputFile(path.join(project, 'dist', 'extension.js'), `${bundle}\n//# sourceMappingURL=data:application/json;base64,e30=\n`);
+			await fs.copy(path.join(FIXTURE, 'bundle-hidden', 'extension.js.map'), path.join(project, 'dist', 'extension.js.map'));
+			const script = pathToFileURL(path.join(project, 'dist', 'extension.js')).href;
+			const coverage = { result: [{ url: script }] };
+
+			assert.strictEqual(normalizeBundleSourceMaps(coverage, project), false);
+		});
+
 		it('does not touch scripts outside the project', async () => {
 			const outside = fs.realpathSync(await fs.mkdtemp(path.join(os.tmpdir(), 'extest-outside-')));
 			try {

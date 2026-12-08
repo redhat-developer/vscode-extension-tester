@@ -25,7 +25,7 @@ A few consequences follow from this:
 Coverage is measured on the file VS Code loads, which for a bundled extension is the bundle in `main` (for example `dist/extension.js`). ExTester maps it back to your sources through the bundle's source map:
 
 - The `webpack://<name>/./src/...` paths webpack writes into source maps by default (the `yo code` template's `devtool: 'nosources-source-map'` included) are resolved against the folder you run `extest` from, so the report lists `src/extension.ts` and not the bundle.
-- A bundle built with `devtool: 'hidden-source-map'` has no `sourceMappingURL` comment; ExTester picks up the `.map` file next to it anyway.
+- A bundle built with `devtool: 'hidden-source-map'` has no `sourceMappingURL` comment; ExTester picks up the `.map` file next to it anyway. A `.map` file an earlier build left behind is not used: when the map has mappings for more lines than the bundle has, or the bundle's comment names another source map, the report shows the bundle instead. This happens, for example, with the `yo code` esbuild template, which writes a source map in development builds only.
 - Webpack's own runtime modules (`webpack/bootstrap`, `external "vscode"`) and bundled `node_modules` are left out of the report, because include and exclude are applied to the mapped sources (`excludeAfterRemap: true`).
 
 Two things still need care:

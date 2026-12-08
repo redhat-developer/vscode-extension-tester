@@ -7,11 +7,11 @@
  *--------------------------------------------------------*/
 
 import { Report } from 'c8';
-import { randomUUID } from 'crypto';
-import { promises as fs, existsSync, mkdirSync, readFileSync } from 'fs';
-import { tmpdir } from 'os';
-import { dirname, isAbsolute, join, relative, resolve } from 'path';
-import { fileURLToPath, pathToFileURL } from 'url';
+import { randomUUID } from 'node:crypto';
+import { promises as fs, existsSync, mkdirSync, readFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 
 /** A source map entry Node writes to the `source-map-cache` of a V8 coverage file. */
 interface SourceMapCacheEntry {
@@ -49,7 +49,9 @@ export function resolveWebpackSource(source: string, projectDir: string, bundleF
 	if (!match) {
 		return undefined;
 	}
-	const resourcePath = match[1].replace(/\?.*$/, '');
+	// drop the `?<loaders>` query webpack appends (indexOf, not a regex: no backtracking on long paths)
+	const query = match[1].indexOf('?');
+	const resourcePath = query === -1 ? match[1] : match[1].slice(0, query);
 	if (!resourcePath) {
 		return undefined;
 	}
@@ -76,7 +78,8 @@ function isInside(file: string, dir: string): boolean {
  *
  * - A bundle built with `devtool: 'hidden-source-map'` (what `vscode:prepublish` scripts often
  *   use) has a `.map` file next to it but no `sourceMappingURL` comment, so Node does not put it
- *   into the `source-map-cache` and c8 reports the minified bundle. The `.map` file is added here.
+ *   into the `source-map-cache` and c8 reports the minified bundle. The `.map` file is added here,
+ *   unless it cannot belong to the bundle, see {@link readSiblingSourceMap}.
  * - `webpack://` sources are rewritten to the files on disk, see {@link resolveWebpackSource}.
  *
  * Only scripts inside `projectDir` are touched.
@@ -85,52 +88,106 @@ function isInside(file: string, dir: string): boolean {
  * @param projectDir the folder the extension is developed in (the working directory of the run)
  */
 export function normalizeBundleSourceMaps(coverage: V8CoverageFile, projectDir: string): boolean {
-	let changed = false;
 	const cache = coverage['source-map-cache'] ?? {};
-	for (const script of coverage.result ?? []) {
-		const file = toPath(script.url);
-		if (!file || !isInside(file, projectDir) || cache[script.url] || !existsSync(`${file}.map`)) {
-			continue;
-		}
-		try {
-			const data = JSON.parse(readFileSync(`${file}.map`, 'utf-8'));
-			if (Array.isArray(data?.sources)) {
-				cache[script.url] = { data, url: pathToFileURL(`${file}.map`).href };
-				changed = true;
-			}
-		} catch {
-			// not a usable source map; c8 reports the bundle as it is
-		}
-	}
-
+	const added = addSiblingSourceMaps(coverage.result ?? [], cache, projectDir);
+	let rewritten = false;
 	for (const [url, entry] of Object.entries(cache)) {
 		const file = toPath(url);
-		const sources = entry?.data?.sources;
-		if (!file || !isInside(file, projectDir) || !Array.isArray(sources)) {
-			continue;
+		if (file && isInside(file, projectDir) && rewriteWebpackSources(entry, projectDir, file)) {
+			rewritten = true;
 		}
-		const data = entry.data!;
-		// a `webpack://<namespace>/` sourceRoot is joined with each source the way c8 would
-		const root = typeof data.sourceRoot === 'string' && data.sourceRoot.startsWith('webpack://') ? data.sourceRoot.replace(/\/?$/, '/') : '';
-		let rewritten = false;
-		data.sources = sources.map((source) => {
-			const resolved = typeof source === 'string' ? resolveWebpackSource(`${root}${source}`, projectDir, file) : undefined;
-			if (resolved) {
-				rewritten = true;
-				return resolved;
-			}
-			return source;
-		});
-		if (rewritten && root) {
-			data.sourceRoot = '';
-		}
-		changed ||= rewritten;
 	}
-
+	const changed = added || rewritten;
 	if (changed) {
 		coverage['source-map-cache'] = cache;
 	}
 	return changed;
+}
+
+/**
+ * Adds the `<file>.map` next to each script in `projectDir` that Node found no source map for
+ * (a `hidden-source-map` bundle has no `sourceMappingURL` comment). Returns whether any was added.
+ */
+function addSiblingSourceMaps(scripts: { url: string }[], cache: Record<string, SourceMapCacheEntry>, projectDir: string): boolean {
+	let added = false;
+	for (const script of scripts) {
+		const file = toPath(script.url);
+		if (!file || !isInside(file, projectDir) || cache[script.url] || !existsSync(`${file}.map`)) {
+			continue;
+		}
+		const data = readSiblingSourceMap(file);
+		if (data) {
+			cache[script.url] = { data, url: pathToFileURL(`${file}.map`).href };
+			added = true;
+		}
+	}
+	return added;
+}
+
+/**
+ * Reads `<bundleFile>.map` when it can be the source map of the bundle as it is on disk now.
+ *
+ * Bundlers do not delete a `.map` file a previous build left: the `yo code` esbuild template,
+ * for one, writes a source map in development builds only, so after a production build (which
+ * `vscode:prepublish`, and so `-u`, runs) the old map still sits next to the minified bundle.
+ * Mapping the bundle through it would put the coverage on the wrong lines, so the map is not
+ * used when
+ * - the bundle's `sourceMappingURL` comment names another map (inline, or another file), or
+ * - the map has mappings for more lines than the bundle has.
+ *
+ * @returns the parsed source map, or `undefined` when there is no usable one
+ */
+function readSiblingSourceMap(bundleFile: string): SourceMapCacheEntry['data'] | undefined {
+	try {
+		const code = readFileSync(bundleFile, 'utf-8');
+		const reference = sourceMappingReference(code);
+		if (reference !== undefined && resolve(dirname(bundleFile), reference) !== `${bundleFile}.map`) {
+			return undefined;
+		}
+		const data = JSON.parse(readFileSync(`${bundleFile}.map`, 'utf-8'));
+		if (!Array.isArray(data?.sources) || typeof data.mappings !== 'string') {
+			return undefined;
+		}
+		// a source map has one `;`-separated group per generated line, trailing lines without mappings may be left out
+		return data.mappings.split(';').length <= code.split('\n').length ? data : undefined;
+	} catch {
+		// not a usable source map; c8 reports the bundle as it is
+		return undefined;
+	}
+}
+
+/** The URL in the `sourceMappingURL` comment that ends a script, if it has one. */
+function sourceMappingReference(code: string): string | undefined {
+	const trimmed = code.trimEnd();
+	const lastLine = trimmed.slice(trimmed.lastIndexOf('\n') + 1).trim();
+	const match = /^\/[/*][#@] ?sourceMappingURL=([^\s*]+)/.exec(lastLine);
+	return match?.[1];
+}
+
+/**
+ * Rewrites the `webpack://` sources of one source map to the files on disk, see
+ * {@link resolveWebpackSource}. Returns whether any source was rewritten.
+ */
+function rewriteWebpackSources(entry: SourceMapCacheEntry | undefined, projectDir: string, bundleFile: string): boolean {
+	const data = entry?.data;
+	if (!data || !Array.isArray(data.sources)) {
+		return false;
+	}
+	// a `webpack://<namespace>/` sourceRoot is joined with each source the way c8 would
+	const sourceRoot = typeof data.sourceRoot === 'string' && data.sourceRoot.startsWith('webpack://') ? data.sourceRoot : '';
+	const root = sourceRoot && !sourceRoot.endsWith('/') ? `${sourceRoot}/` : sourceRoot;
+	let rewritten = false;
+	data.sources = data.sources.map((source) => {
+		const resolved = typeof source === 'string' ? resolveWebpackSource(`${root}${source}`, projectDir, bundleFile) : undefined;
+		if (resolved) {
+			rewritten = true;
+		}
+		return resolved ?? source;
+	});
+	if (rewritten && root) {
+		data.sourceRoot = '';
+	}
+	return rewritten;
 }
 
 function toPath(url: string): string | undefined {
@@ -239,19 +296,19 @@ export class Coverage {
 	 * @param projectDir the folder the extension is developed in
 	 */
 	private async normalizeSourceMaps(projectDir: string): Promise<void> {
-		for (const name of await fs.readdir(this.targetDir)) {
-			if (!name.endsWith('.json')) {
-				continue;
+		// c8 (unless `mergeAsync` is set) parses all of these files at once right after, so reading them in parallel raises no memory peak
+		const names = (await fs.readdir(this.targetDir)).filter((name) => name.endsWith('.json'));
+		await Promise.all(names.map((name) => Coverage.normalizeSourceMapsOfFile(join(this.targetDir, name), projectDir)));
+	}
+
+	private static async normalizeSourceMapsOfFile(file: string, projectDir: string): Promise<void> {
+		try {
+			const coverage = JSON.parse(await fs.readFile(file, 'utf-8')) as V8CoverageFile;
+			if (normalizeBundleSourceMaps(coverage, projectDir)) {
+				await fs.writeFile(file, JSON.stringify(coverage));
 			}
-			const file = join(this.targetDir, name);
-			try {
-				const coverage = JSON.parse(await fs.readFile(file, 'utf-8')) as V8CoverageFile;
-				if (normalizeBundleSourceMaps(coverage, projectDir)) {
-					await fs.writeFile(file, JSON.stringify(coverage));
-				}
-			} catch {
-				// c8 skips files it cannot read too
-			}
+		} catch {
+			// c8 skips files it cannot read too
 		}
 	}
 }
