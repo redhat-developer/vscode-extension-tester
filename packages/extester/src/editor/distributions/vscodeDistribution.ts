@@ -20,7 +20,7 @@ import * as fs from 'fs-extra';
 import * as path from 'path';
 import { Download } from '../../util/download';
 import { Unpack } from '../../util/unpack';
-import { EditorDistribution, ReleaseQuality, RuntimeComponent } from '../types';
+import { EditorDistribution, ReleaseQuality, RuntimeComponent, VersionRequest } from '../types';
 
 /** One component entry in VS Code's cgmanifest.json */
 type ManifestRegistration = { version?: string; component?: { git?: { name?: string } } };
@@ -146,18 +146,19 @@ export class VSCodeDistribution implements EditorDistribution {
 	}
 
 	/**
-	 * Download and unpack a version. `version` is what the update service is asked for:
-	 * `latest` or a version number; `literalVersion` names the cached archive.
+	 * Download and unpack a version. The update service is asked for `requested` (`latest` or a
+	 * version number); the cached archive is named after `resolved`.
 	 */
-	async download(version: string, quality: ReleaseQuality, storage: string, noCache: boolean, literalVersion: string = version): Promise<void> {
+	async download(version: VersionRequest, storage: string, noCache: boolean): Promise<void> {
+		const { quality } = version;
 		fs.mkdirpSync(storage);
 		const codeFolder = this.installFolder(storage, quality);
 
-		const url = ['https://update.code.visualstudio.com', version, this.downloadPlatform, quality].join('/');
+		const url = ['https://update.code.visualstudio.com', version.requested, this.downloadPlatform, quality].join('/');
 		const isTarGz = this.downloadPlatform.includes('linux');
 		const fileExtension = isTarGz ? 'tar.gz' : 'zip';
 		const versionPart = quality === ReleaseQuality.Stable ? `-${quality}` : '';
-		const fileName = noCache ? `${quality}.${fileExtension}` : `${literalVersion}${versionPart}.${fileExtension}`;
+		const fileName = noCache ? `${quality}.${fileExtension}` : `${version.resolved}${versionPart}.${fileExtension}`;
 		const zipPath = path.join(storage, fileName);
 
 		if (!noCache && fs.existsSync(zipPath)) {
@@ -207,25 +208,21 @@ export class VSCodeDistribution implements EditorDistribution {
 	}
 
 	/** Read a component version from cgmanifest.json of the version's release branch */
-	async componentVersion(
-		component: RuntimeComponent,
-		version: string,
-		_quality: ReleaseQuality,
-		requested: string,
-		storage: string,
-	): Promise<string | undefined> {
-		const manifest = await this.downloadCgManifest(requested, version, storage);
+	async componentVersion(component: RuntimeComponent, version: VersionRequest, storage: string): Promise<string | undefined> {
+		const manifest = await this.downloadCgManifest(version, storage);
 		return component === 'chromium' ? parseChromiumVersionFromManifest(manifest) : parseComponentVersionFromManifest(manifest, component);
 	}
 
 	/**
 	 * Download VS Code's cgmanifest.json, which registers the bundled Chromium
-	 * and Electron versions, for the release branch of a given version.
+	 * and Electron versions, for the release branch of a given version. The latest insider
+	 * build comes from main.
 	 */
-	private async downloadCgManifest(codeVersion: string, literalVersion: string, storage: string): Promise<unknown> {
+	private async downloadCgManifest(version: VersionRequest, storage: string): Promise<unknown> {
+		const literalVersion = version.resolved;
 		let revision = literalVersion;
 		if (literalVersion.endsWith('-insider')) {
-			if (codeVersion === 'latest') {
+			if (version.requested === 'latest') {
 				revision = 'main';
 			} else {
 				revision = literalVersion.substring(0, literalVersion.indexOf('-insider'));

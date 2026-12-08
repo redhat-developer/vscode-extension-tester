@@ -16,7 +16,6 @@
  */
 
 import * as childProcess from 'child_process';
-import * as path from 'path';
 
 /** Paths the CLI needs, taken from an {@link EditorInstallation} or a layout not yet complete */
 export interface EditorCliTarget {
@@ -138,14 +137,4 @@ export class EditorCli {
 		const pattern = component === 'chrome' ? /^\d+(\.\d+){3}$/ : /^\d+(\.\d+){2}$/;
 		return pattern.test(version) ? version : undefined;
 	}
-
-	/** The user data dir commands use */
-	get userDataDir(): string {
-		return this.options.userDataDir;
-	}
-}
-
-/** The user data dir of the test instance inside a storage folder */
-export function userDataDirIn(storage: string): string {
-	return path.join(storage, 'settings');
 }

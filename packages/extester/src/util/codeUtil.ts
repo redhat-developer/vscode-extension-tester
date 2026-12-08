@@ -26,14 +26,11 @@ import { VSRunner } from '../suite/runner';
 import { logging } from 'selenium-webdriver';
 import { Download } from './download';
 import { DEFAULT_STORAGE_FOLDER } from '../extester';
-import { ReleaseQuality } from '../editor/types';
+import { EditorDistribution, ReleaseQuality } from '../editor/types';
 import { EditorCli } from '../editor/editorCli';
-import {
-	VSCodeDistribution,
-	parseChromiumVersionFromManifest,
-	parseComponentVersionFromManifest,
-	vscodeLinuxArch,
-} from '../editor/distributions/vscodeDistribution';
+import { parseChromiumVersionFromManifest, parseComponentVersionFromManifest, vscodeLinuxArch } from '../editor/distributions/vscodeDistribution';
+import { VSCODE_PROFILE } from '../editor/profiles/vscode';
+import { userDataDir } from '../launch/launchConfiguration';
 
 export { ReleaseQuality };
 
@@ -408,7 +405,7 @@ export class CodeUtil {
 	private readonly codeFolder: string;
 	private readonly downloadFolder: string;
 	private readonly releaseType: ReleaseQuality;
-	private readonly distribution: VSCodeDistribution;
+	private readonly distribution: EditorDistribution;
 	private executablePath!: string;
 	private macExecutableResolved = false;
 	private cliPath!: string;
@@ -426,7 +423,11 @@ export class CodeUtil {
 	 */
 	constructor(folder: string = DEFAULT_STORAGE_FOLDER, type: ReleaseQuality = ReleaseQuality.Stable, extensionsFolder?: string, coverage?: boolean) {
 		this.availableVersions = [];
-		this.distribution = new VSCodeDistribution();
+		const distribution = VSCODE_PROFILE.distribution;
+		if (!distribution) {
+			throw new Error(`${VSCODE_PROFILE.displayName} has no download distribution`);
+		}
+		this.distribution = distribution;
 		this.downloadFolder = path.resolve(folder);
 		const extensionsDir = extensionsFolder ?? process.env.EXTENSIONS_FOLDER;
 		this.extensionsFolder = extensionsDir ? path.resolve(extensionsDir) : undefined;
@@ -487,7 +488,7 @@ export class CodeUtil {
 		console.log(`Downloading VS Code: ${literalVersion} / ${this.releaseType}`);
 		if (!fs.existsSync(this.getExecutablePath()) || this.getExistingCodeVersion() !== literalVersion || noCache) {
 			this.cachedCodeVersion = undefined;
-			await this.distribution.download(version, this.releaseType, this.downloadFolder, noCache, literalVersion);
+			await this.distribution.download({ requested: version, resolved: literalVersion, quality: this.releaseType }, this.downloadFolder, noCache);
 		} else {
 			console.log('VS Code exists in local cache, skipping download');
 		}
@@ -531,7 +532,7 @@ export class CodeUtil {
 	private cli(): EditorCli {
 		return new EditorCli(
 			{ executablePath: this.getExecutablePath(), cliPath: this.getCliPath() },
-			{ userDataDir: path.join(this.downloadFolder, 'settings'), extensionsDir: this.extensionsFolder },
+			{ userDataDir: userDataDir(this.downloadFolder), extensionsDir: this.extensionsFolder },
 		);
 	}
 
@@ -553,7 +554,7 @@ export class CodeUtil {
 			return;
 		}
 		const settings = this.parseSettings(settingsPath);
-		const target = path.join(this.downloadFolder, 'settings', 'User', 'settings.json');
+		const target = path.join(userDataDir(this.downloadFolder), 'User', 'settings.json');
 		fs.mkdirpSync(path.dirname(target));
 		fs.writeJSONSync(target, settings, { spaces: '\t' });
 		console.log(`Writing code settings for setup phase to ${target}`);
@@ -749,7 +750,11 @@ export class CodeUtil {
 	 * release branch of a given version.
 	 */
 	private async componentVersionFromManifest(component: 'chromium' | 'electron', codeVersion: string, literalVersion: string): Promise<string | undefined> {
-		return await this.distribution.componentVersion(component, literalVersion, this.releaseType, codeVersion, this.downloadFolder);
+		return await this.distribution.componentVersion?.(
+			component,
+			{ requested: codeVersion, resolved: literalVersion, quality: this.releaseType },
+			this.downloadFolder,
+		);
 	}
 
 	/**
@@ -882,7 +887,12 @@ export class CodeUtil {
 	}
 
 	/**
-	 * Setup paths specific to used OS
+	 * Setup paths specific to used OS.
+	 *
+	 * This lookup is the authoritative one for the VS Code that ExTester downloads, until
+	 * CodeUtil reads its installation with readInstallationLayout (editor/installation.ts),
+	 * which finds installed editors. Until then a layout fix belongs in both; the
+	 * 'executable discovery parity' tests check that they agree on VS Code's layouts.
 	 */
 	private findExecutables(): void {
 		this.cliPath = path.join(this.codeFolder, 'resources', 'app', 'out', 'cli.js');

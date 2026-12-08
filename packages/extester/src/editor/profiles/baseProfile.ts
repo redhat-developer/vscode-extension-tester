@@ -54,9 +54,14 @@ export class BaseEditorProfile implements EditorProfile {
 		return product.applicationName !== undefined && this.definition.applicationNames.includes(product.applicationName);
 	}
 
-	/** VS Code keeps its version in package.json; editors built on it may report their own there */
+	/**
+	 * The VS Code version, from the most specific source first: product.json `vscodeVersion`,
+	 * then product.json `version` (editors built on VS Code keep the VS Code version there, e.g.
+	 * `1.126.0+bob2.3.0`), then package.json, where Microsoft's builds keep it. package.json comes
+	 * last because other editors may put their own version there (e.g. `2.3.0`).
+	 */
 	baseVersion(product: ProductJson, packageVersion: string | undefined): string | undefined {
-		return parseBaseVersion(product.vscodeVersion) ?? parseBaseVersion(packageVersion) ?? parseBaseVersion(product.version);
+		return parseBaseVersion(product.vscodeVersion) ?? parseBaseVersion(product.version) ?? parseBaseVersion(packageVersion);
 	}
 
 	installLocations(platform: NodeJS.Platform): string[] {

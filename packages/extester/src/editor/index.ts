@@ -17,7 +17,7 @@
 
 export * from './types';
 export { InstallationLayout, parseBaseVersion, getExtensionGallery, expandLocation, readInstallationLayout, findInstallationLayout } from './installation';
-export { EditorCli, EditorCliTarget, EditorCliOptions, cliEnvironment, userDataDirIn } from './editorCli';
+export { EditorCli, EditorCliTarget, EditorCliOptions, cliEnvironment } from './editorCli';
 export { VSCodeDistribution, vscodeDownloadPlatform, vscodeLinuxArch } from './distributions/vscodeDistribution';
 export { BaseEditorProfile, EditorProfileDefinition } from './profiles/baseProfile';
 export { VSCODE_PROFILE } from './profiles/vscode';

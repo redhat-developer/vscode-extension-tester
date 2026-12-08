@@ -81,19 +81,29 @@ export interface EditorInstallation {
 	gallery: ExtensionGallery;
 }
 
+/** A version as the user asked for it and as it resolved, in one release stream */
+export interface VersionRequest {
+	/** As asked for: `latest` or a version number */
+	requested: string;
+	/** The version `requested` stands for, e.g. `1.149.0` or `1.150.0-insider` for `latest` */
+	resolved: string;
+	quality: ReleaseQuality;
+}
+
 /** How ExTester downloads an editor. Only editors whose terms allow it have one. */
 export interface EditorDistribution {
 	/** Versions of a release stream, newest first */
 	versions(quality: ReleaseQuality): Promise<string[]>;
 	/** Folder the editor unpacks to inside the storage folder */
 	installFolder(storage: string, quality: ReleaseQuality): string;
-	/** Download and unpack a version into {@link installFolder} */
-	download(version: string, quality: ReleaseQuality, storage: string, noCache: boolean): Promise<void>;
 	/**
-	 * Version of a bundled runtime component, looked up without the binary (e.g. in a manifest).
-	 * @param requested the version as asked for, e.g. `latest`
+	 * Download and unpack a version into {@link installFolder}. The download asks for
+	 * `requested`; the cached archive is named after `resolved`, so `latest` is never cached
+	 * under its own name.
 	 */
-	componentVersion?(component: RuntimeComponent, version: string, quality: ReleaseQuality, requested: string, storage: string): Promise<string | undefined>;
+	download(version: VersionRequest, storage: string, noCache: boolean): Promise<void>;
+	/** Version of a bundled runtime component, looked up without the binary (e.g. in a manifest) */
+	componentVersion?(component: RuntimeComponent, version: VersionRequest, storage: string): Promise<string | undefined>;
 }
 
 /**

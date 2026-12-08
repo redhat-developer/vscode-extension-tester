@@ -35,7 +35,8 @@ import {
 	readInstallationLayout,
 	vscodeDownloadPlatform,
 } from '../editor';
-import { ReleaseQuality as CodeUtilReleaseQuality } from '../util/codeUtil';
+import { ReleaseQuality as CodeUtilReleaseQuality, resolveMacExecutable } from '../util/codeUtil';
+import { Download } from '../util/download';
 import { SKIP_FIRST_RUN_ARGS, launchArguments, userSettings } from '../launch/launchConfiguration';
 
 describe('EditorRegistry', () => {
@@ -68,12 +69,17 @@ describe('EditorRegistry', () => {
 });
 
 describe('BaseEditorProfile', () => {
-	it('reads the base version from vscodeVersion, then package.json, then version', () => {
+	it('reads the base version from vscodeVersion, then product.json version, then package.json', () => {
 		const profile = new BaseEditorProfile({ id: 'x', displayName: 'X', applicationNames: ['x'] });
 		assert.strictEqual(profile.baseVersion({ vscodeVersion: '1.126.0', version: '2.3.0' }, '9.9.9'), '1.126.0');
-		assert.strictEqual(profile.baseVersion({ version: '2.3.0' }, '1.149.0-insider'), '1.149.0');
 		assert.strictEqual(profile.baseVersion({ version: '1.126.0+bob2.3.0' }, undefined), '1.126.0');
+		assert.strictEqual(profile.baseVersion({}, '1.149.0-insider'), '1.149.0');
 		assert.strictEqual(profile.baseVersion({}, undefined), undefined);
+	});
+
+	it('does not take an editor version from package.json over the VS Code version in product.json', () => {
+		const profile = new BaseEditorProfile({ id: 'x', displayName: 'X', applicationNames: ['x'] });
+		assert.strictEqual(profile.baseVersion({ version: '1.126.0+bob2.3.0' }, '2.3.0'), '1.126.0');
 	});
 
 	it('returns copies of its settings, arguments and locations', () => {
@@ -131,6 +137,144 @@ describe('VSCodeDistribution', () => {
 			new VSCodeDistribution('darwin', 'arm64').installFolder(storage, ReleaseQuality.Insider),
 			path.join(storage, 'Visual Studio Code - Insiders.app'),
 		);
+	});
+});
+
+describe('VSCodeDistribution downloads', () => {
+	const originalGetFile = Download.getFile;
+	const originalLog = console.log;
+	let storage: string;
+	let calls: { uri: string; file: string }[];
+
+	beforeEach(async () => {
+		storage = await fs.mkdtemp(path.join(os.tmpdir(), 'extest-dist-'));
+		calls = [];
+		console.log = () => {};
+		// record the request, then stop before anything is unpacked
+		Download.getFile = async (uri: string, destination: string) => {
+			calls.push({ uri, file: path.basename(destination) });
+			throw new Error('stop');
+		};
+	});
+
+	afterEach(async () => {
+		Download.getFile = originalGetFile;
+		console.log = originalLog;
+		await fs.remove(storage);
+	});
+
+	const distribution = new VSCodeDistribution('linux', 'x64');
+
+	async function manifestUrl(requested: string, resolved: string, quality: ReleaseQuality): Promise<string> {
+		await assert.rejects(distribution.componentVersion('chromium', { requested, resolved, quality }, storage), /stop/);
+		return calls[calls.length - 1].uri;
+	}
+
+	it('reads the manifest of the release branch of a stable version', async () => {
+		const expected = 'https://raw.githubusercontent.com/Microsoft/vscode/release/1.149/cgmanifest.json';
+		assert.strictEqual(await manifestUrl('1.149.0', '1.149.0', ReleaseQuality.Stable), expected);
+		assert.strictEqual(await manifestUrl('latest', '1.149.0', ReleaseQuality.Stable), expected);
+	});
+
+	it('reads the manifest of main for the latest insider and of its release branch for a pinned one', async () => {
+		assert.strictEqual(
+			await manifestUrl('latest', '1.150.0-insider', ReleaseQuality.Insider),
+			'https://raw.githubusercontent.com/Microsoft/vscode/main/cgmanifest.json',
+		);
+		assert.strictEqual(
+			await manifestUrl('1.150.0-insider', '1.150.0-insider', ReleaseQuality.Insider),
+			'https://raw.githubusercontent.com/Microsoft/vscode/release/1.150/cgmanifest.json',
+		);
+	});
+
+	async function download(requested: string, resolved: string, quality: ReleaseQuality, noCache: boolean): Promise<{ uri: string; file: string }> {
+		await assert.rejects(distribution.download({ requested, resolved, quality }, storage, noCache), /stop/);
+		return calls[0];
+	}
+
+	it('asks for the requested version and caches the archive under the resolved one', async () => {
+		assert.deepStrictEqual(await download('latest', '1.149.0', ReleaseQuality.Stable, false), {
+			uri: 'https://update.code.visualstudio.com/latest/linux-x64/stable',
+			file: '1.149.0-stable.tar.gz',
+		});
+	});
+
+	it('names a pinned insider archive after its version', async () => {
+		assert.deepStrictEqual(await download('1.150.0-insider', '1.150.0-insider', ReleaseQuality.Insider, false), {
+			uri: 'https://update.code.visualstudio.com/1.150.0-insider/linux-x64/insider',
+			file: '1.150.0-insider.tar.gz',
+		});
+	});
+
+	it('uses a throwaway archive name with --no_cache', async () => {
+		assert.strictEqual((await download('1.149.0', '1.149.0', ReleaseQuality.Stable, true)).file, 'stable.tar.gz');
+	});
+
+	it('re-downloads a cached archive of the resolved version that fails the integrity check', async function () {
+		if (process.platform === 'win32') {
+			// archives are not checked on Windows
+			this.skip();
+		}
+		await fs.outputFile(path.join(storage, '1.149.0-stable.tar.gz'), 'not an archive');
+		await download('latest', '1.149.0', ReleaseQuality.Stable, false);
+		assert.deepStrictEqual(
+			calls.map((call) => call.file),
+			['1.149.0-stable.tar.gz'],
+		);
+	});
+});
+
+describe('executable discovery parity', () => {
+	// CodeUtil's lookup is authoritative for downloaded VS Code, installation.ts for installed
+	// editors; both must find the same files in VS Code's own layouts
+	let dir: string;
+
+	beforeEach(async () => {
+		dir = await fs.mkdtemp(path.join(os.tmpdir(), 'extest-parity-'));
+	});
+
+	afterEach(async () => {
+		await fs.remove(dir);
+	});
+
+	for (const [quality, app, binary] of [
+		[ReleaseQuality.Stable, 'Visual Studio Code.app', 'Code'],
+		[ReleaseQuality.Insider, 'Visual Studio Code - Insiders.app', 'Code - Insiders'],
+	] as const) {
+		it(`finds the same macOS ${quality} executable`, () => {
+			const root = path.join(dir, app);
+			fs.outputJSONSync(path.join(root, 'Contents', 'Resources', 'app', 'product.json'), { nameShort: binary });
+			fs.outputFileSync(path.join(root, 'Contents', 'MacOS', binary), '');
+			assert.strictEqual(readInstallationLayout(root, 'darwin')?.executablePath, resolveMacExecutable(root, quality));
+		});
+	}
+
+	it('finds the same macOS executable in a bundle from before 1.131 (Electron)', () => {
+		const root = path.join(dir, 'Visual Studio Code.app');
+		fs.outputJSONSync(path.join(root, 'Contents', 'Resources', 'app', 'product.json'), { nameShort: 'Code' });
+		fs.outputFileSync(path.join(root, 'Contents', 'MacOS', 'Electron'), '');
+		assert.strictEqual(readInstallationLayout(root, 'darwin')?.executablePath, resolveMacExecutable(root, ReleaseQuality.Stable));
+	});
+
+	for (const [applicationName, binary] of [
+		['code', 'code'],
+		['code-insiders', 'code-insiders'],
+	]) {
+		it(`finds the Linux executable CodeUtil uses for ${applicationName}`, () => {
+			const root = path.join(dir, 'VSCode-linux-x64');
+			fs.outputJSONSync(path.join(root, 'resources', 'app', 'product.json'), { applicationName });
+			fs.outputFileSync(path.join(root, binary), '');
+			assert.strictEqual(readInstallationLayout(root, 'linux')?.executablePath, path.join(root, binary));
+		});
+	}
+
+	it('finds cli.js in the commit folder of a Windows build, as CodeUtil does', () => {
+		const root = path.join(dir, 'VSCode-win32-x64-archive');
+		fs.outputJSONSync(path.join(root, 'abc123', 'resources', 'app', 'product.json'), { nameShort: 'Code', applicationName: 'code' });
+		fs.outputFileSync(path.join(root, 'Code.exe'), '');
+		const layout = readInstallationLayout(root, 'win32');
+		assert.strictEqual(layout?.executablePath, path.join(root, 'Code.exe'));
+		assert.strictEqual(layout?.cliPath, path.join(root, 'abc123', 'resources', 'app', 'out', 'cli.js'));
 	});
 });
 
@@ -192,6 +336,10 @@ describe('installation helpers', () => {
 		linuxInstall(root);
 		const layout = findInstallationLayout(path.join(root, 'bin', 'code'), 'linux');
 		assert.strictEqual(layout?.root, fs.realpathSync(root));
+	});
+
+	it('finds no installation for a path that does not exist', () => {
+		assert.strictEqual(findInstallationLayout(path.join(dir, 'typo', 'code'), 'linux'), undefined);
 	});
 
 	it('reads a macOS app bundle and its executable from Info.plist', () => {
@@ -306,10 +454,28 @@ describe('launchArguments', () => {
 
 	it('merges settings as defaults, then profile, then user', () => {
 		const profile = new BaseEditorProfile({ id: 'x', displayName: 'X', applicationNames: ['x'], settings: { a: 'profile', b: 'profile' } });
-		assert.deepStrictEqual(userSettings({ a: 'default', b: 'default', c: 'default' }, profile, '1.126.0', { b: 'user' }), {
+		assert.deepStrictEqual(userSettings({ a: 'default', b: 'default', c: 'default' }, profile, '1.126.0', { b: 'user' }).settings, {
 			a: 'profile',
 			b: 'user',
 			c: 'default',
 		});
+	});
+
+	it('has no warnings without user settings', () => {
+		assert.deepStrictEqual(userSettings({ a: 1 }, VSCODE_PROFILE, '1.149.0'), { settings: { a: 1 }, warnings: [] });
+	});
+
+	it('warns when user settings change a framework or profile default', () => {
+		const profile = new BaseEditorProfile({ id: 'x', displayName: 'X', applicationNames: ['x'], settings: { b: 'profile' } });
+		const { warnings } = userSettings({ a: 'default' }, profile, '1.126.0', { a: 'user', b: 'profile', c: 'new' });
+		assert.deepStrictEqual(warnings, ['Custom settings override framework defaults: a ("default" -> "user")']);
+		const changed = userSettings({}, profile, '1.126.0', { b: 'user' });
+		assert.deepStrictEqual(changed.warnings, ['Custom settings override framework defaults: b ("profile" -> "user")']);
+	});
+
+	it('warns about user settings that an always-on launch flag overrides', () => {
+		const { warnings } = userSettings({}, VSCODE_PROFILE, '1.149.0', { 'security.workspace.trust.enabled': true });
+		assert.strictEqual(warnings.length, 1);
+		assert.match(warnings[0], /security\.workspace\.trust\.enabled=true has no effect: overridden by the always-on launch flag --disable-workspace-trust/);
 	});
 });

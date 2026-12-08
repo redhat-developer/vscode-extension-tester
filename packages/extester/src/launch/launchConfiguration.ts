@@ -17,6 +17,7 @@
 
 import * as path from 'node:path';
 import { EditorProfile } from '../editor/types';
+import { flagConflictWarnings, overriddenDefaultKeys } from '../util/codeUtil';
 
 /**
  * How ExTester launches the editor: the command line and the user settings. Pure functions, so
@@ -46,6 +47,8 @@ export const SKIP_FIRST_RUN_ARGS: readonly string[] = ['--skip-welcome', '--skip
 
 /** The user data dir of a storage folder */
 export function userDataDir(storagePath: string): string {
+	// the only definition: the CLI's extension installs write languagepacks.json here, and the
+	// launch must use the same folder
 	return path.join(storagePath, 'settings');
 }
 
@@ -92,15 +95,35 @@ export function launchArguments(input: LaunchInput): string[] {
 	return args;
 }
 
+/** The user settings of a run, and what the user's settings change that they should know */
+export interface UserSettings {
+	settings: Record<string, unknown>;
+	/** One message per problem, to show as a warning */
+	warnings: string[];
+}
+
 /**
  * The user settings of a run: ExTester's defaults, then the profile's, then the user's. Later
  * ones win.
+ *
+ * Several defaults are load-bearing for the framework itself (e.g. custom title bar and dialogs
+ * for the page objects, reduced motion for stable waits, disabled updates), so a warning names
+ * each one the user's settings change. CLI flags beat settings.json, so settings that try to
+ * re-enable what an always-on launch flag disables get a warning too: they have no effect.
  */
 export function userSettings(
 	defaults: Record<string, unknown>,
 	profile: EditorProfile,
 	baseVersion: string,
 	custom: Record<string, unknown> = {},
-): Record<string, unknown> {
-	return { ...defaults, ...profile.settings(baseVersion), ...custom };
+): UserSettings {
+	const base = { ...defaults, ...profile.settings(baseVersion) };
+	const warnings: string[] = [];
+	const overridden = overriddenDefaultKeys(base, custom);
+	if (overridden.length > 0) {
+		const diff = overridden.map((key) => `${key} (${JSON.stringify(base[key])} -> ${JSON.stringify(custom[key])})`);
+		warnings.push(`Custom settings override framework defaults: ${diff.join(', ')}`);
+	}
+	warnings.push(...flagConflictWarnings(custom));
+	return { settings: { ...base, ...custom }, warnings };
 }

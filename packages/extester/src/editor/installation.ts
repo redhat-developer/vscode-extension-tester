@@ -20,6 +20,13 @@ import * as os from 'node:os';
 import * as path from 'node:path';
 import { ExtensionGallery, ProductJson } from './types';
 
+/*
+ * Finds the files of an installation from its product.json. It is used for editors the user
+ * installed; the VS Code that ExTester downloads is still found by CodeUtil's own lookup
+ * (findExecutables), which stays authoritative for it until CodeUtil moves onto this module.
+ * A layout fix belongs in both until then.
+ */
+
 /** What an installation folder holds, before a profile and versions are attached */
 export interface InstallationLayout {
 	/** Installation root: the `.app` bundle on macOS, the folder with the executable elsewhere */
@@ -176,10 +183,17 @@ export function readInstallationLayout(root: string, platform: NodeJS.Platform =
 
 /**
  * Find the installation root from a path inside it, such as the executable or the
- * `bin/<name>` launcher that `/usr/bin/<name>` links to.
+ * `bin/<name>` launcher that `/usr/bin/<name>` links to. Undefined when the path does not
+ * exist or is not inside an installation.
  */
 export function findInstallationLayout(start: string, platform: NodeJS.Platform = process.platform): InstallationLayout | undefined {
-	const given = fs.realpathSync(start);
+	let given: string;
+	try {
+		given = fs.realpathSync(start);
+	} catch {
+		// a path that does not exist holds no installation
+		return undefined;
+	}
 	let current = given;
 	for (let i = 0; i < 5; i++) {
 		const layout = readInstallationLayout(current, platform, given);

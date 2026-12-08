@@ -32,8 +32,6 @@ import {
 	seedKeybindingsFile,
 	seedSnippetsDir,
 	removeDirWithRetry,
-	flagConflictWarnings,
-	overriddenDefaultKeys,
 	validateUserDataDirLength,
 } from './util/codeUtil';
 import { DEFAULT_STORAGE_FOLDER } from './extester';
@@ -165,7 +163,7 @@ export class VSBrowser {
 	 * seeded keybindings and snippets, and the locale.
 	 */
 	private async prepareUserDataDir(): Promise<void> {
-		const settingsDir = path.join(this.storagePath, 'settings');
+		const settingsDir = userDataDir(this.storagePath);
 		const userSettings = path.join(settingsDir, 'User');
 		const languagePacksPath = path.join(settingsDir, 'languagepacks.json');
 
@@ -197,24 +195,13 @@ export class VSBrowser {
 			await removeDirWithRetry(settingsDir);
 		}
 
-		let mergedSettings = mergeUserSettings(getDefaultSettings(this.codeVersion), this.profile, this.codeVersion);
-		if (Object.keys(this.customSettings).length > 0) {
+		const custom = this.customSettings as Record<string, unknown>;
+		if (Object.keys(custom).length > 0) {
 			console.log('Detected user defined code settings');
-			// Several defaults are load-bearing for the framework itself (e.g. custom
-			// title bar and dialogs for the page objects, reduced motion for stable
-			// waits, disabled updates) — make it visible when custom settings change them.
-			const custom = this.customSettings as Record<string, unknown>;
-			const overridden = overriddenDefaultKeys(mergedSettings, custom);
-			if (overridden.length > 0) {
-				const diff = overridden.map((key) => `${key} (${JSON.stringify(mergedSettings[key])} -> ${JSON.stringify(custom[key])})`);
-				console.log('\x1b[33m%s\x1b[0m', `WARNING: Custom settings override framework defaults: ${diff.join(', ')}`);
-			}
-			// CLI flags beat settings.json in VS Code, so settings trying to
-			// re-enable what an always-on launch flag disables are silently dead.
-			for (const warning of flagConflictWarnings(custom)) {
-				console.log('\x1b[33m%s\x1b[0m', `WARNING: ${warning}`);
-			}
-			mergedSettings = { ...mergedSettings, ...this.customSettings };
+		}
+		const { settings: mergedSettings, warnings } = mergeUserSettings(getDefaultSettings(this.codeVersion), this.profile, this.codeVersion, custom);
+		for (const warning of warnings) {
+			console.log('\x1b[33m%s\x1b[0m', `WARNING: ${warning}`);
 		}
 
 		fs.mkdirpSync(path.join(userSettings, 'globalStorage'));
