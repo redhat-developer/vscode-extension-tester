@@ -38,7 +38,7 @@ import { endRun } from '../suite/runner';
 
 /** The compiled modules the run in another process uses. */
 const EXTESTER = path.resolve(__dirname, '..', 'extester');
-const RUNNER_MODULE = path.resolve(__dirname, '..', 'suite', 'runner');
+const RUNNER_MODULE = path.resolve(__dirname, '..', 'suite', 'mocha', 'mochaAdapter');
 const HOOK_SCREENSHOTS = path.resolve(__dirname, '..', 'suite', 'hookScreenshots');
 
 /**
@@ -58,7 +58,8 @@ const [mochaPath, extester, runnerModule, hookScreenshots, testFile, dir] = proc
 // Mocha 12 exports Mocha as default, older versions as the module itself.
 const Mocha = require(mochaPath).default ?? require(mochaPath);
 const { VSBrowser } = require(extester);
-const { installFailureReports, endRun } = require(runnerModule);
+const { installFailureReports } = require(runnerModule);
+const { endRun } = require(path.join(path.dirname(runnerModule), '..', 'runReport'));
 const screenshots = require(hookScreenshots);
 screenshots.screenshotLimits.timeout = 300;
 globalThis.screen = 'start';
