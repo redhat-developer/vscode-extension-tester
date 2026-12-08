@@ -21,7 +21,8 @@ import * as os from 'os';
 import Mocha from 'mocha';
 import * as path from 'path';
 import { VSBrowser } from '../browser';
-import { exitCode, expandTestFiles, findMochaConfig, GlobalFixture, installGlobalFixtures, screenshotsReport, VSRunner } from '../suite/runner';
+import { findMochaConfig, GlobalFixture, installGlobalFixtures, MochaAdapter } from '../suite/mocha/mochaAdapter';
+import { exitCode, expandTestFiles, screenshotsReport } from '../suite/runner';
 import { ReleaseQuality } from '../util/codeUtil';
 
 /**
@@ -35,15 +36,14 @@ function writeMocharc(content: string, name = '.mocharc.yml'): string {
 }
 
 /**
- * Loads a mocha config file through VSRunner's private loader so the assertions target exactly
- * what `new Mocha(...)` receives.
+ * Loads a mocha config file through the Mocha adapter's private loader so the assertions target
+ * exactly what `new Mocha(...)` receives.
  */
 function loadMochaConfig(file: string): Mocha.MochaOptions {
-	const runner = new VSRunner('/dev/null', '1.100.0', ReleaseQuality.Stable, file);
-	return runner['mochaOptions'];
+	return new MochaAdapter({ configFile: file })['mochaOptions'];
 }
 
-describe('VSRunner mocha config loading (YAML)', () => {
+describe('Mocha adapter config loading (YAML)', () => {
 	const tmpDirs: string[] = [];
 
 	afterEach(() => {
@@ -109,7 +109,7 @@ describe('VSRunner mocha config loading (YAML)', () => {
 	});
 });
 
-describe('VSRunner mocha config loading (JavaScript, TypeScript and JSONC)', () => {
+describe('Mocha adapter config loading (JavaScript, TypeScript and JSONC)', () => {
 	const tmpDirs: string[] = [];
 	const cwd = process.cwd();
 
@@ -181,7 +181,7 @@ describe('VSRunner mocha config loading (JavaScript, TypeScript and JSONC)', () 
 		const log = console.log;
 		console.log = (...args: unknown[]) => logs.push(args.join(' '));
 		try {
-			assert.deepStrictEqual(new VSRunner('/dev/null', '1.100.0', ReleaseQuality.Stable)['mochaOptions'], {});
+			assert.deepStrictEqual(new MochaAdapter()['mochaOptions'], {});
 		} finally {
 			console.log = log;
 		}
@@ -239,7 +239,7 @@ describe('VSRunner mocha config loading (JavaScript, TypeScript and JSONC)', () 
 		fs.writeFileSync(path.join(dir, '.mocharc.js'), 'module.exports = { timeout: 1 };\n');
 		process.chdir(dir);
 		assert.strictEqual(findMochaConfig(), path.join(process.cwd(), '.mocharc.js'));
-		assert.deepStrictEqual(new VSRunner('/dev/null', '1.100.0', ReleaseQuality.Stable)['mochaOptions'], { timeout: 1 });
+		assert.deepStrictEqual(new MochaAdapter()['mochaOptions'], { timeout: 1 });
 	});
 
 	it('returns an explicit config path unchanged', () => {
