@@ -64,12 +64,6 @@ jobs:
           npm install
           npm run build
 
-      - name: 🖥️ Set display resolution to 1920x1080 (windows)
-        # Hosted Windows runners start at 1024x768 (see the script).
-        if: ${{ runner.os == 'Windows' }}
-        shell: pwsh
-        run: ./.github/scripts/set-display-resolution.ps1
-
       - name: 🔍 Run Unit Tests (macOS, windows)
         if: ${{ ! startsWith(matrix.os, 'ubuntu') }}
         run: npm run test:runner:unit
