@@ -21,6 +21,7 @@ jobs:
     outputs:
       core: ${{ steps.filter.outputs.core }}
       runner: ${{ steps.filter.outputs.runner }}
+      full: ${{ steps.filter.outputs.full }}
     steps:
       - name: 👷🏻 Checkout Repository
         uses: actions/checkout@v7
@@ -28,49 +29,16 @@ jobs:
           fetch-depth: 0
 
       - name: 🔎 Classify changed paths
+        # Gates the jobs below on the paths the change touches, and picks the
+        # reduced or the full suite matrix (see the script).
         id: filter
         shell: bash
         env:
           BEFORE: ${{ github.event.before }}
-        run: |
-          set -euo pipefail
-          # Jobs are gated here instead of path-filtering the workflow: a
-          # path-filtered workflow never reports the required "🚦 Status Check",
-          # which would block docs-only pull requests forever.
-          #   docs-site/**                -> nothing to test
-          #   action/**, the action's CI  -> nothing here, action.yml tests the GitHub Action
-          #   packages/extester-runner/** -> runner jobs only
-          #   anything else               -> full matrix (the runner rides on the framework)
-          case "$GITHUB_EVENT_NAME" in
-            pull_request) base="HEAD^1" ;; # merge commit's first parent = base branch
-            push) base="$BEFORE" ;;
-            *) base="" ;; # workflow_dispatch: run everything
-          esac
-          if [[ -z "$base" || "$base" == 0000000000000000000000000000000000000000 ]] || ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
-            echo "No diff base available, running everything"
-            echo "core=true" >> "$GITHUB_OUTPUT"
-            echo "runner=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          core=false
-          runner=false
-          while IFS= read -r file; do
-            [[ -z "$file" ]] && continue
-            case "$file" in
-              docs-site/* | action/* | .github/workflows/action.yml | .github/actions/action-test-project/*) ;;
-              packages/extester-runner/*) runner=true ;;
-              *)
-                core=true
-                runner=true
-                ;;
-            esac
-          done < <(git diff --name-only "$base" HEAD)
-          echo "core=$core runner=$runner"
-          echo "core=$core" >> "$GITHUB_OUTPUT"
-          echo "runner=$runner" >> "$GITHUB_OUTPUT"
+        run: bash .github/scripts/classify-changes.sh
 
   unit:
-    name: 🧪 Unit Tests
+    name: 🧪 Unit Tests & Prettier
     needs: changes
     if: needs.changes.outputs.core == 'true'
     runs-on: ubuntu-latest
@@ -93,138 +61,39 @@ jobs:
       - name: 🔧 Build
         run: npm run build
 
+      - name: ✨ Code Formatter - Prettier
+        run: ./node_modules/.bin/prettier . --check
+
       - name: 🔍 Run Unit Tests
         run: npm run test:unit
 
-  group_01_general:
-    name: 🧪 01_general
+  suites:
+    name: 🧪 ${{ matrix.shard.name }}
+    # The UI test groups in four shards of similar length (about 4-6 minutes
+    # of tests each). Groups in a shard run one after another in one job, so
+    # they share the checkout, build and VS Code download instead of paying
+    # for them 13 times. Rebalance when a group grows a lot.
     needs: changes
     if: needs.changes.outputs.core == 'true'
     permissions:
       contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        shard:
+          - name: editor
+            groups: editor
+          - name: workbench
+            groups: workbench bottomBar
+          - name: views
+            groups: webview xsideBar debug system dialog
+          - name: basics
+            groups: 01_general activityBar cli menu statusBar
     uses: ./.github/workflows/template-suite.yaml
     with:
-      test_group: 01_general
-
-  group_activityBar:
-    name: 🧪 activityBar
-    needs: changes
-    if: needs.changes.outputs.core == 'true'
-    permissions:
-      contents: read
-    uses: ./.github/workflows/template-suite.yaml
-    with:
-      test_group: activityBar
-
-  group_bottomBar:
-    name: 🧪 bottomBar
-    needs: changes
-    if: needs.changes.outputs.core == 'true'
-    permissions:
-      contents: read
-    uses: ./.github/workflows/template-suite.yaml
-    with:
-      test_group: bottomBar
-
-  group_cli:
-    name: 🧪 cli
-    needs: changes
-    if: needs.changes.outputs.core == 'true'
-    permissions:
-      contents: read
-    uses: ./.github/workflows/template-suite.yaml
-    with:
-      test_group: cli
-
-  group_debug:
-    name: 🧪 debug
-    needs: changes
-    if: needs.changes.outputs.core == 'true'
-    permissions:
-      contents: read
-    uses: ./.github/workflows/template-suite.yaml
-    with:
-      test_group: debug
-
-  group_dialog:
-    name: 🧪 dialog
-    needs: changes
-    if: needs.changes.outputs.core == 'true'
-    permissions:
-      contents: read
-    uses: ./.github/workflows/template-suite.yaml
-    with:
-      test_group: dialog
-
-  group_editor:
-    name: 🧪 editor
-    needs: changes
-    if: needs.changes.outputs.core == 'true'
-    permissions:
-      contents: read
-    uses: ./.github/workflows/template-suite.yaml
-    with:
-      test_group: editor
-
-  group_menu:
-    name: 🧪 menu
-    needs: changes
-    if: needs.changes.outputs.core == 'true'
-    permissions:
-      contents: read
-    uses: ./.github/workflows/template-suite.yaml
-    with:
-      test_group: menu
-
-  group_statusBar:
-    name: 🧪 statusBar
-    needs: changes
-    if: needs.changes.outputs.core == 'true'
-    permissions:
-      contents: read
-    uses: ./.github/workflows/template-suite.yaml
-    with:
-      test_group: statusBar
-
-  group_system:
-    name: 🧪 system
-    needs: changes
-    if: needs.changes.outputs.core == 'true'
-    permissions:
-      contents: read
-    uses: ./.github/workflows/template-suite.yaml
-    with:
-      test_group: system
-
-  group_webview:
-    name: 🧪 webview
-    needs: changes
-    if: needs.changes.outputs.core == 'true'
-    permissions:
-      contents: read
-    uses: ./.github/workflows/template-suite.yaml
-    with:
-      test_group: webview
-
-  group_workbench:
-    name: 🧪 workbench
-    needs: changes
-    if: needs.changes.outputs.core == 'true'
-    permissions:
-      contents: read
-    uses: ./.github/workflows/template-suite.yaml
-    with:
-      test_group: workbench
-
-  group_xsideBar:
-    name: 🧪 xsideBar
-    needs: changes
-    if: needs.changes.outputs.core == 'true'
-    permissions:
-      contents: read
-    uses: ./.github/workflows/template-suite.yaml
-    with:
-      test_group: xsideBar
+      test_group: ${{ matrix.shard.groups }}
+      name: ${{ matrix.shard.name }}
+      full_matrix: ${{ needs.changes.outputs.full == 'true' }}
 
   group_hiddenWindow:
     name: 🧪 hidden workbench
@@ -233,8 +102,9 @@ jobs:
     # which restarts the hidden VS Code, and covers quick input and notifications.
     # Informational while the mode is experimental: it is not part of the status
     # check, so a change in VS Code's new --hidden-window cannot block merges.
+    # Full runs only (see the `changes` job).
     needs: changes
-    if: needs.changes.outputs.core == 'true'
+    if: needs.changes.outputs.core == 'true' && needs.changes.outputs.full == 'true'
     permissions:
       contents: read
     uses: ./.github/workflows/template-suite.yaml
@@ -258,19 +128,7 @@ jobs:
       actions: read
     needs:
       - changes
-      - group_01_general
-      - group_activityBar
-      - group_bottomBar
-      - group_cli
-      - group_debug
-      - group_dialog
-      - group_editor
-      - group_menu
-      - group_statusBar
-      - group_system
-      - group_webview
-      - group_workbench
-      - group_xsideBar
+      - suites
     steps:
       - name: 👷🏻 Checkout Repository
         uses: actions/checkout@v7
@@ -350,19 +208,7 @@ jobs:
       - changes
       - unit
       - runner
-      - group_01_general
-      - group_activityBar
-      - group_bottomBar
-      - group_cli
-      - group_debug
-      - group_dialog
-      - group_editor
-      - group_menu
-      - group_statusBar
-      - group_system
-      - group_webview
-      - group_workbench
-      - group_xsideBar
+      - suites
     steps:
       - name: ℹ️ Job results
         env:
