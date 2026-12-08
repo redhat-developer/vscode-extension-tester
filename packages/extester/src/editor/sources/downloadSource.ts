@@ -24,20 +24,18 @@ import { EditorDistribution, EditorProfile, EditorSource, ReleaseQuality, Runtim
 /**
  * Resolve the VS Code executable inside a macOS app bundle.
  *
- * VS Code 1.131+ names the binary after the product (`Code` for stable,
- * `Code - Insiders` for the insider stream); builds before that ship it as
- * `Electron`. Returns undefined while the bundle does not exist yet.
+ * VS Code names the binary after the product (`Code` for stable, `Code - Insiders`
+ * for the insider stream) since 1.131, older than any version ExTester supports.
+ * A bundle with another name is still found when it holds a single binary.
+ * Returns undefined while the bundle does not exist yet.
  */
 export function resolveMacExecutable(codeFolder: string, type: ReleaseQuality): string | undefined {
 	const macOsDir = path.join(codeFolder, 'Contents', 'MacOS');
-	const candidates = type === ReleaseQuality.Insider ? ['Code - Insiders', 'Electron'] : ['Code', 'Electron'];
-	for (const name of candidates) {
-		const candidate = path.join(macOsDir, name);
-		if (fs.existsSync(candidate)) {
-			return candidate;
-		}
+	const named = path.join(macOsDir, type === ReleaseQuality.Insider ? 'Code - Insiders' : 'Code');
+	if (fs.existsSync(named)) {
+		return named;
 	}
-	// Unknown name (a future rename): an app bundle carries exactly one executable in Contents/MacOS.
+	// Another name (an old build, a future rename): an app bundle carries exactly one executable in Contents/MacOS.
 	if (fs.existsSync(macOsDir)) {
 		const files = fs.readdirSync(macOsDir).filter((entry) => fs.statSync(path.join(macOsDir, entry)).isFile());
 		if (files.length === 1) {
@@ -102,7 +100,7 @@ export class DownloadSource implements EditorSource {
 		switch (platform) {
 			case 'darwin':
 				// resolved lazily in executablePath() after download, see resolveMacExecutable()
-				this.executable = path.join(this.root, 'Contents', 'MacOS', 'Electron');
+				this.executable = path.join(this.root, 'Contents', 'MacOS', insider ? 'Code - Insiders' : 'Code');
 				this.cli = path.join(this.root, 'Contents', 'Resources', 'app', 'out', 'cli.js');
 				break;
 			case 'win32':
@@ -117,8 +115,8 @@ export class DownloadSource implements EditorSource {
 	}
 
 	/**
-	 * VS Code 1.131+ renamed Contents/MacOS/Electron to the product name, so on macOS the
-	 * executable is resolved once the bundle exists on disk. Elsewhere it is fixed.
+	 * On macOS the executable is resolved once the bundle exists on disk, see
+	 * resolveMacExecutable(). Elsewhere it is fixed.
 	 */
 	executablePath(): string {
 		if (this.platform === 'darwin' && !this.executableResolved) {

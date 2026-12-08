@@ -144,7 +144,7 @@ function onlyFile(dir: string): string | undefined {
 function macExecutableCandidates(root: string, product: ProductJson): string[] {
 	const macOsDir = path.join(root, 'Contents', 'MacOS');
 	// an app bundle carries exactly one executable in Contents/MacOS, the last resort
-	const names = [bundleExecutableName(root), product.nameShort, product.nameLong, 'Electron', onlyFile(macOsDir)];
+	const names = [bundleExecutableName(root), product.nameShort, product.nameLong, onlyFile(macOsDir)];
 	return names.filter((name): name is string => !!name).map((name) => path.join(macOsDir, name));
 }
 

@@ -1033,13 +1033,6 @@ describe('resolveMacExecutable', () => {
 		assert.strictEqual(resolveMacExecutable(app, ReleaseQuality.Insider), path.join(app, 'Contents', 'MacOS', 'Code - Insiders'));
 	});
 
-	it('falls back to Electron in bundles older than 1.131 for both streams', () => {
-		const stable = bundle('Visual Studio Code.app', ['Electron']);
-		const insider = bundle('Visual Studio Code - Insiders.app', ['Electron']);
-		assert.strictEqual(resolveMacExecutable(stable, ReleaseQuality.Stable), path.join(stable, 'Contents', 'MacOS', 'Electron'));
-		assert.strictEqual(resolveMacExecutable(insider, ReleaseQuality.Insider), path.join(insider, 'Contents', 'MacOS', 'Electron'));
-	});
-
 	it('prefers the product name over a leftover Electron binary', () => {
 		const app = bundle('Visual Studio Code - Insiders.app', ['Electron', 'Code - Insiders']);
 		assert.strictEqual(resolveMacExecutable(app, ReleaseQuality.Insider), path.join(app, 'Contents', 'MacOS', 'Code - Insiders'));
