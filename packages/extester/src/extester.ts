@@ -405,4 +405,3 @@ export function loadCodeVersion(version: string | undefined): string {
 
 export { type CustomPageObjectsOptions } from './util/codeUtil';
 export type { DomSnippet, FailureEnvironment, FailureReport, FailureSummary, FailureSummaryEntry } from './suite/failureReport';
-export type { GlobalFixturesState, RunContext, TestRunnerAdapter, TestRunnerName, TestRunnerOptions, WorkbenchLifecycle } from './suite/adapter';
