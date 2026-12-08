@@ -225,7 +225,10 @@ export function findInstallationLayout(start: string, platform: NodeJS.Platform 
 	for (let i = 0; i < 5; i++) {
 		const layout = readInstallationLayout(current, platform, given);
 		if (layout) {
-			return layout;
+			// on Windows 1.109+ the app sits in <root>\<commit>: a path inside that folder finds
+			// resources\app there first, but the executable is one level up
+			const parent = layout.executablePath ? undefined : readInstallationLayout(path.dirname(current), platform, given);
+			return parent?.executablePath ? parent : layout;
 		}
 		const parent = path.dirname(current);
 		if (parent === current) {

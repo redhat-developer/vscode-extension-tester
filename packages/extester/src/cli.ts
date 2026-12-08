@@ -43,7 +43,9 @@ type EditorConfig = { codePath?: string; editor?: string };
 
 /**
  * The installed editor to test in: the CLI options first, then the config sections in the order
- * given. The first of them that sets a path or an editor decides both. CodeUtil falls back to
+ * given. The first of them that sets a path or an editor decides both. Every command reads both
+ * sections, its own first, because the editor decides where setup installs extensions and what a
+ * run launches: they must agree. CodeUtil falls back to
  * EXTESTER_CODE_PATH and EXTESTER_EDITOR. Exported for unit testing.
  */
 export function editorOptions(cmd: { code_path?: string; editor?: string }, ...sections: EditorConfig[]): InstalledEditorOptions {
@@ -96,7 +98,13 @@ program
 		withErrors(async (cmd) => {
 			const cfg = await loadConfig(cmd.config);
 			const setup = cfg.setup ?? {};
-			const extest = new ExTester(cmd.storage ?? setup.storage, codeStream(cmd.type ?? setup.type), undefined, undefined, editorOptions(cmd, setup));
+			const extest = new ExTester(
+				cmd.storage ?? setup.storage,
+				codeStream(cmd.type ?? setup.type),
+				undefined,
+				undefined,
+				editorOptions(cmd, setup, cfg.run ?? {}),
+			);
 			await extest.downloadCode(cmd.code_version ?? setup.vscodeVersion, cmd.no_cache || setup.noCache);
 		}),
 	);
@@ -118,7 +126,13 @@ program
 		withErrors(async (cmd) => {
 			const cfg = await loadConfig(cmd.config);
 			const setup = cfg.setup ?? {};
-			const extest = new ExTester(cmd.storage ?? setup.storage, codeStream(cmd.type ?? setup.type), undefined, undefined, editorOptions(cmd, setup));
+			const extest = new ExTester(
+				cmd.storage ?? setup.storage,
+				codeStream(cmd.type ?? setup.type),
+				undefined,
+				undefined,
+				editorOptions(cmd, setup, cfg.run ?? {}),
+			);
 			await extest.downloadChromeDriver(cmd.code_version ?? setup.vscodeVersion, cmd.no_cache || setup.noCache);
 		}),
 	);
@@ -144,7 +158,7 @@ program
 				codeStream(cmd.type ?? setup.type),
 				cmd.extensions_dir ?? setup.extensionsDir,
 				undefined,
-				editorOptions(cmd, setup),
+				editorOptions(cmd, setup, cfg.run ?? {}),
 			);
 			const packageOptions = parsePackageOptions(cmd.package_options) ?? setup.packageOptions;
 			await extest.installVsix({
@@ -174,7 +188,7 @@ program
 				codeStream(cmd.type ?? setup.type),
 				cmd.extensions_dir ?? setup.extensionsDir,
 				undefined,
-				editorOptions(cmd, setup),
+				editorOptions(cmd, setup, cfg.run ?? {}),
 			);
 			await extest.installFromMarketplace(id, cmd.pre_release);
 			if (ids && ids.length > 0) {
@@ -208,7 +222,7 @@ program
 				codeStream(cmd.type ?? setup.type),
 				cmd.extensions_dir ?? setup.extensionsDir,
 				undefined,
-				editorOptions(cmd, setup),
+				editorOptions(cmd, setup, cfg.run ?? {}),
 			);
 			const packageOptions = parsePackageOptions(cmd.package_options) ?? setup.packageOptions;
 			await extest.setupRequirements({
@@ -260,7 +274,7 @@ program
 				codeStream(cmd.type ?? run.type),
 				cmd.extensions_dir ?? run.extensionsDir,
 				cmd.coverage ?? run.coverage,
-				editorOptions(cmd, run),
+				editorOptions(cmd, run, cfg.setup ?? {}),
 			);
 			const customPageObjectsPath = cmd.custom_page_objects ?? run.customPageObjects;
 			await extest.runTests(files, {

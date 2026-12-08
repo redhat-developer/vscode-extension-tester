@@ -949,7 +949,8 @@ describe('CodeUtil Chromium version discovery', function () {
 			throw new Error('network unreachable');
 		};
 		await fs.outputFile(
-			path.join(util.getCodeFolder(), 'resources', 'app', 'ThirdPartyNotices.txt'),
+			// the app folder holds out/cli.js: resources/app, or Contents/Resources/app on macOS
+			path.join(path.dirname(path.dirname((util as unknown as CodeUtil).getEditorSource().cliPath())), 'ThirdPartyNotices.txt'),
 			'This project incorporates chromium version 123.0.6312.4 (https://chromium.googlesource.com)\n',
 		);
 

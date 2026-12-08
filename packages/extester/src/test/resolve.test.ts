@@ -21,7 +21,7 @@ import * as fs from 'fs-extra';
 import * as os from 'os';
 import * as path from 'path';
 import { ExTester, ReleaseQuality, VSCODE_VERSION_MAX, VSCODE_VERSION_MIN } from '../extester';
-import { Download } from '../util/download';
+import { CodeUtil } from '../util/codeUtil';
 import { DriverUtil } from '../util/driverUtil';
 
 // The VS Code update service, stubbed: the streams list different version numbers
@@ -31,18 +31,19 @@ const INSIDER = ['1.151.0-insider'];
 describe('ExTester.resolveSetup', () => {
 	let storage: string;
 	let savedCodeVersion: string | undefined;
-	const original = Download.getJSON;
+	const original = CodeUtil.prototype.getVSCodeVersions;
 
 	beforeEach(async () => {
 		storage = await fs.mkdtemp(path.join(os.tmpdir(), 'extest-resolve-'));
 		savedCodeVersion = process.env.CODE_VERSION;
 		delete process.env.CODE_VERSION;
-		// the update service lists the versions of a stream at .../api/releases/<stream>
-		Download.getJSON = (async (url: string) => (url.endsWith(`/${ReleaseQuality.Insider}`) ? INSIDER : STABLE)) as typeof Download.getJSON;
+		CodeUtil.prototype.getVSCodeVersions = async function (this: CodeUtil) {
+			return this.getReleaseType() === ReleaseQuality.Insider ? INSIDER : STABLE;
+		};
 	});
 
 	afterEach(async () => {
-		Download.getJSON = original;
+		CodeUtil.prototype.getVSCodeVersions = original;
 		if (savedCodeVersion === undefined) {
 			delete process.env.CODE_VERSION;
 		} else {
@@ -105,8 +106,10 @@ describe('extest resolve', () => {
 		preload = path.join(project, 'stub-versions.js');
 		await fs.writeFile(
 			preload,
-			`const { Download } = require(${JSON.stringify(path.resolve(__dirname, '..', 'util', 'download.js'))});
-Download.getJSON = async (url) => (url.endsWith('/insider') ? ${JSON.stringify(INSIDER)} : ${JSON.stringify(STABLE)});`,
+			`const { CodeUtil } = require(${JSON.stringify(path.resolve(__dirname, '..', 'util', 'codeUtil.js'))});
+CodeUtil.prototype.getVSCodeVersions = async function () {
+	return this.getReleaseType() === 'insider' ? ${JSON.stringify(INSIDER)} : ${JSON.stringify(STABLE)};
+};`,
 		);
 	});
 

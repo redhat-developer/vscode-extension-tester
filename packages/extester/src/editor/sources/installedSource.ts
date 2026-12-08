@@ -19,7 +19,7 @@ import * as path from 'node:path';
 import { expandLocation, findInstallationLayout, getExtensionGallery, InstallationLayout } from '../installation';
 import { BaseEditorProfile } from '../profiles/baseProfile';
 import { createDefaultRegistry, EditorRegistry } from '../registry';
-import { EditorInstallation, EditorProfile, EditorSource, ProductJson, ReleaseQuality } from '../types';
+import { EditorInstallation, EditorProfile, EditorSource, ProductJson, ReleaseQuality, RuntimeComponent } from '../types';
 
 /** Environment variable with the path of an installed editor, the default of `--code_path` */
 export const CODE_PATH_ENV = 'EXTESTER_CODE_PATH';
@@ -151,18 +151,26 @@ export class InstalledSource implements EditorSource {
 	readonly quality: ReleaseQuality;
 	private warnedIgnoredVersion = false;
 
+	/**
+	 * @param storage folder for manifests downloaded to look up runtime versions; without one
+	 * they come only from the binary
+	 */
 	constructor(
 		readonly installation: EditorInstallation,
 		readonly profile: EditorProfile,
+		private readonly storage?: string,
 	) {
 		this.root = installation.root;
 		this.quality = installation.quality;
 	}
 
-	/** Find an installed editor by options and environment */
-	static resolve(options: InstalledEditorOptions, registry?: EditorRegistry, platform?: NodeJS.Platform, env?: NodeJS.ProcessEnv): InstalledSource {
-		const { installation, profile } = resolveInstallation(options, registry, platform, env);
-		return new InstalledSource(installation, profile);
+	/** Find an installed editor by options */
+	static resolve(
+		options: InstalledEditorOptions,
+		context: { storage?: string; registry?: EditorRegistry; platform?: NodeJS.Platform; env?: NodeJS.ProcessEnv } = {},
+	): InstalledSource {
+		const { installation, profile } = resolveInstallation(options, context.registry, context.platform, context.env);
+		return new InstalledSource(installation, profile, context.storage);
 	}
 
 	executablePath(): string {
@@ -198,8 +206,18 @@ export class InstalledSource implements EditorSource {
 	}
 
 	/** No manifest to read: the version comes from the binary, which is always there */
-	async componentVersion(): Promise<undefined> {
-		return undefined;
+	/**
+	 * The version from the manifest of the VS Code release the editor is built on, when the
+	 * profile can download that release; the binary is asked first, so this is the fallback for
+	 * a binary that cannot run as Node
+	 */
+	async componentVersion(component: RuntimeComponent): Promise<string | undefined> {
+		const { baseVersion, quality } = this.installation;
+		if (!this.storage || !this.profile.distribution?.componentVersion) {
+			return undefined;
+		}
+		const version = quality === ReleaseQuality.Insider ? `${baseVersion}-insider` : baseVersion;
+		return await this.profile.distribution.componentVersion(component, { requested: version, resolved: version, quality }, this.storage);
 	}
 
 	/** Keep extensions a test run installs out of the editor the user works in */

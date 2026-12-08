@@ -85,12 +85,23 @@ export class DownloadSource implements EditorSource {
 	private cli: string;
 	private cliResolved = false;
 
+	private readonly platform: NodeJS.Platform;
+	private readonly listVersions: () => Promise<string[]>;
+
+	/**
+	 * @param options.platform platform of the layout, defaults to the current one
+	 * @param options.versions lists the stream's versions for the checks, defaults to {@link versions};
+	 * CodeUtil routes it through CodeUtil.getVSCodeVersions so that overriding that method still works
+	 */
 	constructor(
 		readonly profile: EditorProfile,
 		private readonly storage: string,
 		readonly quality: ReleaseQuality,
-		private readonly platform: NodeJS.Platform = process.platform,
+		options: { platform?: NodeJS.Platform; versions?: () => Promise<string[]> } = {},
 	) {
+		this.platform = options.platform ?? process.platform;
+		this.listVersions = options.versions ?? (async () => await this.versions());
+		const platform = this.platform;
 		if (!profile.distribution) {
 			throw new Error(`${profile.displayName} cannot be downloaded: set the path of an installed copy`);
 		}
@@ -145,7 +156,7 @@ export class DownloadSource implements EditorSource {
 	/** The stream's versions, fetched once */
 	private async availableVersions(): Promise<string[]> {
 		if (this.available.length < 1) {
-			this.available = await this.versions();
+			this.available = await this.listVersions();
 		}
 		return this.available;
 	}
@@ -175,6 +186,9 @@ export class DownloadSource implements EditorSource {
 		console.log(`Downloading VS Code: ${resolved} / ${this.quality}`);
 		if (noCache || !fs.existsSync(this.executablePath()) || this.currentVersion() !== resolved) {
 			await this.distribution.download({ requested, resolved, quality: this.quality }, this.storage, noCache);
+			// the download replaces the folder: find the executable and the CLI again
+			this.executableResolved = false;
+			this.cliResolved = false;
 		} else {
 			console.log('VS Code exists in local cache, skipping download');
 		}

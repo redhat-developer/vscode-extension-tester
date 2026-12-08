@@ -405,8 +405,8 @@ export class CodeUtil {
 		this.downloadFolder = path.resolve(folder);
 		const editorOptions = installedEditorOptions(editor);
 		this.source = wantsInstalledEditor(editorOptions)
-			? InstalledSource.resolve(editorOptions)
-			: new DownloadSource(VSCODE_PROFILE, this.downloadFolder, type);
+			? InstalledSource.resolve(editorOptions, { storage: this.downloadFolder })
+			: new DownloadSource(VSCODE_PROFILE, this.downloadFolder, type, { versions: async () => await this.getVSCodeVersions() });
 		// an installed editor has one release stream, its own
 		this.releaseType = this.source.quality;
 		// the default stream is stable, so only an insider request can be told apart from the default
@@ -765,17 +765,29 @@ export class CodeUtil {
 			console.log('ERROR: Cannot find a local copy of VS Code in offline mode, exiting.');
 			throw err;
 		}
-		return this.getChromiumVersionOffline();
+		// the binary knows its Chromium version exactly; editors need not ship ThirdPartyNotices.txt
+		const version = this.getChromiumVersionFromBinary() || this.getChromiumVersionOffline();
+		if (!version) {
+			throw new Error(`Unable to determine the Chromium version of ${this.source.describe()} offline`);
+		}
+		return version;
 	}
 
 	/**
-	 * Attempt to get chromium version from a downloaded copy of vs code
+	 * Read the Chromium version from the editor's ThirdPartyNotices.txt, without network.
+	 * Returns an empty string when the file is missing or names no version.
 	 */
 	getChromiumVersionOffline(): string {
 		// the app folder holds out/cli.js: Contents/Resources/app on macOS, a commit folder on Windows 1.109+
 		const appFolder = path.dirname(path.dirname(this.getCliPath()));
 		const manifestPath = path.join(appFolder, 'ThirdPartyNotices.txt');
-		const text = fs.readFileSync(manifestPath).toString();
+		let text: string;
+		try {
+			text = fs.readFileSync(manifestPath).toString();
+		} catch {
+			// not every editor ships the file; callers report that no version was found
+			return '';
+		}
 		const matches = new RegExp(/chromium\sversion\s(.*)\s\(/).exec(text);
 		if (matches?.[1]) {
 			return matches[1];

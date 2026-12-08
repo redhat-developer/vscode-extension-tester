@@ -27,7 +27,9 @@ import {
 	ProductJson,
 	ReleaseQuality,
 	VSCODE_PROFILE,
+	EditorDistribution,
 	createGenericProfile,
+	findInstallationLayout,
 	fromEnvironment,
 	installedEditorOptions,
 	resolveInstallation,
@@ -37,6 +39,7 @@ import {
 import { CodeUtil } from '../util/codeUtil';
 import { ExTester } from '../extester';
 import { editorOptions } from '../cli';
+import { Download } from '../util/download';
 
 const VSCODE_PRODUCT: ProductJson = {
 	nameShort: 'Code',
@@ -212,6 +215,18 @@ describe('Installed editors (#2744)', () => {
 			assert.throws(() => resolveInstallation({}, undefined, 'linux'), /Set --code_path or --editor/);
 		});
 
+		it('finds the Windows root from a path inside the commit folder', () => {
+			const root = path.join(tmp, 'Microsoft VS Code');
+			const app = path.join(root, 'abc123', 'resources', 'app');
+			fs.outputJSONSync(path.join(app, 'product.json'), VSCODE_PRODUCT);
+			fs.outputJSONSync(path.join(app, 'package.json'), { version: '1.149.0' });
+			fs.outputFileSync(path.join(app, 'out', 'cli.js'), '');
+			fs.outputFileSync(path.join(root, 'Code.exe'), '');
+			const layout = findInstallationLayout(path.join(app, 'out', 'cli.js'), 'win32');
+			assert.strictEqual(layout?.root, fs.realpathSync(root));
+			assert.strictEqual(layout?.executablePath, path.join(fs.realpathSync(root), 'Code.exe'));
+		});
+
 		describe('macOS bundles', () => {
 			let app: string;
 
@@ -302,7 +317,7 @@ describe('Installed editors (#2744)', () => {
 		it('an installed editor stands for its base version and warns once about another one', async () => {
 			const root = path.join(tmp, 'code');
 			fakeLinuxInstall(root, VSCODE_PRODUCT, '1.149.0');
-			const source = InstalledSource.resolve({ codePath: root }, undefined, 'linux');
+			const source = InstalledSource.resolve({ codePath: root }, { platform: 'linux' });
 			const warnings: string[] = [];
 			const originalWarn = console.warn;
 			console.warn = (_format: string, message: string) => warnings.push(message);
@@ -316,7 +331,7 @@ describe('Installed editors (#2744)', () => {
 			assert.strictEqual(warnings.length, 1);
 			assert.match(warnings[0], /VS Code version 1\.148\.0 is ignored: tests run in Visual Studio Code 1\.149\.0 at /);
 			assert.strictEqual(source.currentVersion(), '1.149.0');
-			assert.strictEqual(await source.componentVersion(), undefined);
+			assert.strictEqual(await source.componentVersion('chromium'), undefined, 'no storage folder, no manifest');
 			assert.strictEqual(source.defaultExtensionsDir('/storage'), path.join('/storage', 'extensions'));
 			assert.deepStrictEqual(source.runEnvironment(), { EXTESTER_CODE_PATH: fs.realpathSync(root), EXTESTER_EDITOR: 'vscode' });
 		});
@@ -324,7 +339,7 @@ describe('Installed editors (#2744)', () => {
 		it('a generic editor is found again through EXTESTER_CODE_PATH alone', () => {
 			const root = path.join(tmp, 'other');
 			fakeLinuxInstall(root, { applicationName: 'other', version: '1.126.0' });
-			assert.deepStrictEqual(InstalledSource.resolve({ codePath: root }, undefined, 'linux').runEnvironment(), {
+			assert.deepStrictEqual(InstalledSource.resolve({ codePath: root }, { platform: 'linux' }).runEnvironment(), {
 				EXTESTER_CODE_PATH: fs.realpathSync(root),
 				EXTESTER_EDITOR: '',
 			});
@@ -336,7 +351,7 @@ describe('Installed editors (#2744)', () => {
 		});
 
 		it('a download source names the stream that lacks a version', async () => {
-			const source = new DownloadSource(VSCODE_PROFILE, tmp, ReleaseQuality.Stable, 'linux');
+			const source = new DownloadSource(VSCODE_PROFILE, tmp, ReleaseQuality.Stable, { platform: 'linux' });
 			(source as unknown as { versions: () => Promise<string[]> }).versions = async () => ['1.149.0', '1.148.0'];
 			assert.strictEqual(await source.resolveVersion('latest'), '1.149.0');
 			assert.strictEqual(await source.resolveVersion('1.148.0'), '1.148.0');
@@ -345,8 +360,72 @@ describe('Installed editors (#2744)', () => {
 			assert.strictEqual(source.defaultExtensionsDir(), undefined);
 		});
 
+		it('a download source checks versions with the list it is given', async () => {
+			const source = new DownloadSource(VSCODE_PROFILE, tmp, ReleaseQuality.Stable, { platform: 'linux', versions: async () => ['2.0.0'] });
+			assert.strictEqual(await source.resolveVersion('latest'), '2.0.0');
+		});
+
+		it('a download source finds the CLI again after a download replaces the folder', async () => {
+			const root = path.join(tmp, 'VSCode-win32-x64-archive');
+			const cli = (commit: string) => path.join(root, commit, 'resources', 'app', 'out', 'cli.js');
+			fs.outputFileSync(cli('old'), '');
+			const distribution: EditorDistribution = {
+				versions: async () => ['1.149.0'],
+				installFolder: () => root,
+				download: async () => {
+					fs.removeSync(root);
+					fs.outputFileSync(cli('new'), '');
+				},
+			};
+			const profile = new BaseEditorProfile({ id: 'x', displayName: 'X', applicationNames: [], distribution });
+			const source = new DownloadSource(profile, tmp, ReleaseQuality.Stable, { platform: 'win32' });
+			(source as unknown as { currentVersion: () => string }).currentVersion = () => '1.148.0';
+			assert.strictEqual(source.cliPath(), cli('old'));
+			const originalLog = console.log;
+			console.log = () => {};
+			try {
+				await source.prepare('latest', false);
+			} finally {
+				console.log = originalLog;
+			}
+			assert.strictEqual(source.cliPath(), cli('new'));
+		});
+
+		describe('an installed editor reads runtime versions from the manifest of its VS Code release', () => {
+			const originalGetFile = Download.getFile;
+			let urls: string[];
+
+			beforeEach(() => {
+				urls = [];
+				Download.getFile = async (url: string, destination: string) => {
+					urls.push(url);
+					await fs.outputJSON(destination, { registrations: [{ component: { git: { name: 'electron' } }, version: '39.2.3' }] });
+				};
+			});
+
+			afterEach(() => {
+				Download.getFile = originalGetFile;
+			});
+
+			it('when the profile can download that release', async () => {
+				const root = path.join(tmp, 'code');
+				fakeLinuxInstall(root, VSCODE_PRODUCT, '1.149.0');
+				const source = InstalledSource.resolve({ codePath: root }, { platform: 'linux', storage: tmp });
+				assert.strictEqual(await source.componentVersion('electron'), '39.2.3');
+				assert.deepStrictEqual(urls, ['https://raw.githubusercontent.com/Microsoft/vscode/release/1.149/cgmanifest.json']);
+			});
+
+			it('not when its profile cannot', async () => {
+				const root = path.join(tmp, 'other');
+				fakeLinuxInstall(root, { applicationName: 'other', version: '1.126.0' });
+				const source = InstalledSource.resolve({ codePath: root }, { platform: 'linux', storage: tmp });
+				assert.strictEqual(await source.componentVersion('electron'), undefined);
+				assert.deepStrictEqual(urls, []);
+			});
+		});
+
 		it('a download source resolves offline to the version on disk', async () => {
-			const source = new DownloadSource(VSCODE_PROFILE, tmp, ReleaseQuality.Stable, 'linux');
+			const source = new DownloadSource(VSCODE_PROFILE, tmp, ReleaseQuality.Stable, { platform: 'linux' });
 			(source as unknown as { versions: () => Promise<string[]> }).versions = async () => {
 				throw new Error('offline runs must not ask the update service');
 			};
@@ -420,6 +499,11 @@ describe('Installed editors (#2744)', () => {
 			}
 			assert.strictEqual(warnings.length, 1);
 			assert.match(warnings[0], /Release type insider is ignored: tests run in Visual Studio Code 1\.149\.0 at /);
+		});
+
+		it('says clearly that no Chromium version is found offline', () => {
+			const code = new CodeUtil(path.join(tmp, 'storage'), ReleaseQuality.Stable, undefined, undefined, { codePath: root });
+			assert.throws(() => code.checkOfflineRequirements(), /Unable to determine the Chromium version of Visual Studio Code 1\.149\.0 at .* offline/);
 		});
 
 		it('reads the offline Chromium version from the app folder', () => {
