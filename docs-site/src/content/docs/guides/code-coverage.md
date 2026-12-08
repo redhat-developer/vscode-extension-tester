@@ -20,6 +20,19 @@ A few consequences follow from this:
 - **VS Code runs as an Extension Development Host**, with `--extensionDevelopmentPath` pointing at the directory you invoke `extest` from. The window title gets an `[Extension Development Host]` suffix, and when a VSIX is also installed (`-u`), the development copy takes precedence over it.
 - **Source maps are needed** for the report to show your TypeScript sources; without them c8 reports the compiled JavaScript.
 
+## Bundled extensions (webpack, esbuild)
+
+Coverage is measured on the file VS Code loads, which for a bundled extension is the bundle in `main` (for example `dist/extension.js`). ExTester maps it back to your sources through the bundle's source map:
+
+- The `webpack://<name>/./src/...` paths webpack writes into source maps by default (the `yo code` template's `devtool: 'nosources-source-map'` included) are resolved against the folder you run `extest` from, so the report lists `src/extension.ts` and not the bundle.
+- A bundle built with `devtool: 'hidden-source-map'` has no `sourceMappingURL` comment; ExTester picks up the `.map` file next to it anyway. A `.map` file an earlier build left behind is not used: when the map has mappings for more lines than the bundle has, or the bundle's comment names another source map, the report shows the bundle instead. This happens, for example, with the `yo code` esbuild template, which writes a source map in development builds only.
+- Webpack's own runtime modules (`webpack/bootstrap`, `external "vscode"`) and bundled `node_modules` are left out of the report, because include and exclude are applied to the mapped sources (`excludeAfterRemap: true`).
+
+Two things still need care:
+
+- **Use a devtool that writes a source map** (`source-map`, `nosources-source-map`, `hidden-source-map` and their `cheap-` variants). The `eval` devtools that webpack's `development` mode uses by default run each module through `eval()` with no source map file, so the report cannot be mapped back to your sources; set `devtool` explicitly when you build in `development` mode.
+- **`-u` rebuilds the bundle.** Packaging the VSIX runs your `vscode:prepublish` script, which usually rebuilds `dist/` in `production` mode, and VS Code then loads that build. The report is still mapped back to your sources when that build has a source map, but a minified build maps less precisely, so leave out `-u` unless your tests need the installed VSIX.
+
 ## Configuration Options
 
 A configuration file can change the default behaviors of the c8 tool. The framework searches for c8 JSON configuration files named `.c8rc`, `.c8rc.json`, `.nycrc`, or `.nycrc.json`, starting from the directory you invoke `extest` from (`process.cwd()`), walking upwards. You can check out what options are supported in the [c8 documentation](https://github.com/bcoe/c8?tab=readme-ov-file#cli-options--configuration).
@@ -47,7 +60,7 @@ const reportOptions: any = {
     "**/.{eslint,mocha}rc.{js,cjs}",
   ],
   extension: [".js", ".cjs", ".mjs", ".ts", ".tsx", ".jsx"],
-  excludeAfterRemap: false,
+  excludeAfterRemap: true,
   skipFull: false,
   tempDirectory: this.targetDir,
   resolve: "",
