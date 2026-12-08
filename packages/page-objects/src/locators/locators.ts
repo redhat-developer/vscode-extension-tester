@@ -277,6 +277,8 @@ export interface Locators {
 		itemElement: By;
 		itemLabel: string;
 		title: By;
+		/** the "More" (...) button that holds the menus which do not fit a narrow title bar */
+		overflowButton: By;
 	};
 	WindowControls: {
 		constructor: By;
