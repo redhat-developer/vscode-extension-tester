@@ -10,7 +10,7 @@ import { Report } from 'c8';
 import { randomUUID } from 'node:crypto';
 import { promises as fs, existsSync, mkdirSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, isAbsolute, join, relative, resolve } from 'node:path';
+import { dirname, isAbsolute, join, relative, resolve, sep } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
 /** A source map entry Node writes to the `source-map-cache` of a V8 coverage file. */
@@ -68,7 +68,8 @@ export function resolveWebpackSource(source: string, projectDir: string, bundleF
 
 function isInside(file: string, dir: string): boolean {
 	const rel = relative(dir, file);
-	return rel === '' || (!rel.startsWith('..') && !isAbsolute(rel));
+	// `..` or `../x` leaves `dir`, a folder named like `..foo` does not
+	return rel !== '..' && !rel.startsWith(`..${sep}`) && !isAbsolute(rel);
 }
 
 /**

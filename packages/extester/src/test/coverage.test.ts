@@ -96,7 +96,7 @@ describe('Coverage of bundled extensions (#1463)', function () {
 
 	describe('normalizeBundleSourceMaps', () => {
 		it('adds the .map file of a bundle built without a sourceMappingURL comment', async () => {
-			await fs.copy(path.join(FIXTURE, 'bundle-hidden'), path.join(project, 'dist'));
+			await fs.copy(path.join(FIXTURE, 'bundle-hidden', 'dist'), path.join(project, 'dist'));
 			await fs.copy(path.join(FIXTURE, 'src'), path.join(project, 'src'));
 			const script = pathToFileURL(path.join(project, 'dist', 'extension.js')).href;
 			const coverage = { result: [{ url: script }] };
@@ -108,7 +108,7 @@ describe('Coverage of bundled extensions (#1463)', function () {
 		});
 
 		it('adds the .map file the sourceMappingURL comment names when Node found none', async () => {
-			await fs.copy(path.join(FIXTURE, 'bundle-default'), path.join(project, 'dist'));
+			await fs.copy(path.join(FIXTURE, 'bundle-default', 'dist'), path.join(project, 'dist'));
 			await fs.copy(path.join(FIXTURE, 'src'), path.join(project, 'src'));
 			const script = pathToFileURL(path.join(project, 'dist', 'extension.js')).href;
 			const coverage = { result: [{ url: script }] };
@@ -119,8 +119,8 @@ describe('Coverage of bundled extensions (#1463)', function () {
 
 		it('ignores a .map file a previous build left next to a minified bundle', async () => {
 			// a development build wrote the map, then a production build without source maps replaced the bundle
-			await fs.copy(path.join(FIXTURE, 'bundle-hidden', 'extension.js'), path.join(project, 'dist', 'extension.js'));
-			await fs.copy(path.join(FIXTURE, 'bundle-default', 'extension.js.map'), path.join(project, 'dist', 'extension.js.map'));
+			await fs.copy(path.join(FIXTURE, 'bundle-hidden', 'dist', 'extension.js'), path.join(project, 'dist', 'extension.js'));
+			await fs.copy(path.join(FIXTURE, 'bundle-default', 'dist', 'extension.js.map'), path.join(project, 'dist', 'extension.js.map'));
 			const script = pathToFileURL(path.join(project, 'dist', 'extension.js')).href;
 			const coverage = { result: [{ url: script }] };
 
@@ -129,9 +129,9 @@ describe('Coverage of bundled extensions (#1463)', function () {
 		});
 
 		it('ignores the .map file next to a bundle whose comment names another source map', async () => {
-			const bundle = await fs.readFile(path.join(FIXTURE, 'bundle-hidden', 'extension.js'), 'utf-8');
+			const bundle = await fs.readFile(path.join(FIXTURE, 'bundle-hidden', 'dist', 'extension.js'), 'utf-8');
 			await fs.outputFile(path.join(project, 'dist', 'extension.js'), `${bundle}\n//# sourceMappingURL=data:application/json;base64,e30=\n`);
-			await fs.copy(path.join(FIXTURE, 'bundle-hidden', 'extension.js.map'), path.join(project, 'dist', 'extension.js.map'));
+			await fs.copy(path.join(FIXTURE, 'bundle-hidden', 'dist', 'extension.js.map'), path.join(project, 'dist', 'extension.js.map'));
 			const script = pathToFileURL(path.join(project, 'dist', 'extension.js')).href;
 			const coverage = { result: [{ url: script }] };
 
@@ -141,7 +141,7 @@ describe('Coverage of bundled extensions (#1463)', function () {
 		it('does not touch scripts outside the project', async () => {
 			const outside = fs.realpathSync(await fs.mkdtemp(path.join(os.tmpdir(), 'extest-outside-')));
 			try {
-				await fs.copy(path.join(FIXTURE, 'bundle-hidden'), outside);
+				await fs.copy(path.join(FIXTURE, 'bundle-hidden', 'dist'), outside);
 				const script = pathToFileURL(path.join(outside, 'extension.js')).href;
 				const coverage = {
 					result: [{ url: script }],
@@ -154,8 +154,15 @@ describe('Coverage of bundled extensions (#1463)', function () {
 			}
 		});
 
+		it('treats a folder whose name starts with .. as inside the project', async () => {
+			await fs.copy(path.join(FIXTURE, 'bundle-hidden', 'dist'), path.join(project, '..dist'));
+			const script = pathToFileURL(path.join(project, '..dist', 'extension.js')).href;
+			const coverage = { result: [{ url: script }] };
+			assert.ok(normalizeBundleSourceMaps(coverage, project));
+		});
+
 		it('keeps a source map Node already found', async () => {
-			await fs.copy(path.join(FIXTURE, 'bundle-hidden'), path.join(project, 'dist'));
+			await fs.copy(path.join(FIXTURE, 'bundle-hidden', 'dist'), path.join(project, 'dist'));
 			const script = pathToFileURL(path.join(project, 'dist', 'extension.js')).href;
 			const coverage = { result: [{ url: script }], 'source-map-cache': { [script]: { data: { sources: ['../src/a.ts'] } } } };
 			assert.strictEqual(normalizeBundleSourceMaps(coverage, project), false);
@@ -170,7 +177,7 @@ describe('Coverage of bundled extensions (#1463)', function () {
 		 */
 		async function report(bundle: string): Promise<Record<string, any>> {
 			await fs.copy(path.join(FIXTURE, 'src'), path.join(project, 'src'));
-			await fs.copy(path.join(FIXTURE, bundle), path.join(project, 'dist'));
+			await fs.copy(path.join(FIXTURE, bundle, 'dist'), path.join(project, 'dist'));
 			await fs.writeJson(path.join(project, '.c8rc.json'), { reporter: ['json'], 'report-dir': path.join(project, 'coverage') });
 			const v8Dir = path.join(project, 'v8');
 			await run(process.execPath, ['-e', HOST, path.join(project, 'dist', 'extension.js')], {
