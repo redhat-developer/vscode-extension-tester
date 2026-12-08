@@ -29,62 +29,13 @@ jobs:
           fetch-depth: 0
 
       - name: 🔎 Classify changed paths
+        # Gates the jobs below on the paths the change touches, and picks the
+        # reduced or the full suite matrix (see the script).
         id: filter
         shell: bash
         env:
           BEFORE: ${{ github.event.before }}
-        run: |
-          set -euo pipefail
-          # Jobs are gated here instead of path-filtering the workflow: a
-          # path-filtered workflow never reports the required "🚦 Status Check",
-          # which would block docs-only pull requests forever.
-          #   docs-site/**                -> nothing to test
-          #   action/**, the action's CI  -> nothing here, action.yml tests the GitHub Action
-          #   packages/extester-runner/** -> runner jobs only
-          #   anything else               -> all suites (the runner rides on the framework)
-          #
-          # Pull requests run the reduced suite matrix (oldest VS Code on Linux
-          # only). The full matrix (oldest VS Code on every OS, plus the hidden
-          # workbench smoke test) runs on pushes to main, on manual runs, and on
-          # pull requests that touch the locators, the supported VS Code range or
-          # dependencies (packages/extester/package.json) or the CI itself, the
-          # changes most likely to break on one OS + version combination.
-          case "$GITHUB_EVENT_NAME" in
-            pull_request) base="HEAD^1" ;; # merge commit's first parent = base branch
-            push) base="$BEFORE" ;;
-            *) base="" ;; # workflow_dispatch: run everything
-          esac
-          if [[ -z "$base" || "$base" == 0000000000000000000000000000000000000000 ]] || ! git cat-file -e "${base}^{commit}" 2>/dev/null; then
-            echo "No diff base available, running everything"
-            echo "core=true" >> "$GITHUB_OUTPUT"
-            echo "runner=true" >> "$GITHUB_OUTPUT"
-            echo "full=true" >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-          core=false
-          runner=false
-          full=false
-          [[ "$GITHUB_EVENT_NAME" == push ]] && full=true
-          while IFS= read -r file; do
-            [[ -z "$file" ]] && continue
-            case "$file" in
-              docs-site/* | action/* | .github/workflows/action.yml | .github/actions/action-test-project/*) ;;
-              packages/extester-runner/*) runner=true ;;
-              packages/locators/* | packages/extester/package.json | .github/workflows/main.yml | .github/workflows/template-suite.yaml)
-                core=true
-                runner=true
-                full=true
-                ;;
-              *)
-                core=true
-                runner=true
-                ;;
-            esac
-          done < <(git diff --name-only "$base" HEAD)
-          echo "core=$core runner=$runner full=$full"
-          echo "core=$core" >> "$GITHUB_OUTPUT"
-          echo "runner=$runner" >> "$GITHUB_OUTPUT"
-          echo "full=$full" >> "$GITHUB_OUTPUT"
+        run: bash .github/scripts/classify-changes.sh
 
   unit:
     name: 🧪 Unit Tests & Prettier
