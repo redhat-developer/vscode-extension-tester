@@ -48,7 +48,9 @@ jobs:
   test:
     name: ${{ matrix.short }}-${{ matrix.version }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 30
+    # A shard runs up to five groups one after another; each also has its own
+    # GROUP_TIMEOUT_MINUTES, so one hung group cannot use up the whole job.
+    timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
@@ -72,6 +74,8 @@ jobs:
       EXTESTER_HIDDEN_WINDOW: ${{ inputs.hidden_window && 'true' || '' }}
       TEST_GROUPS: ${{ inputs.test_group }}
       SHARD: ${{ inputs.name || inputs.test_group }}
+      # The longest group (editor on Windows) takes about 7 minutes.
+      GROUP_TIMEOUT_MINUTES: 20
 
     steps:
       - name: 👷🏻 Checkout Repository
@@ -103,6 +107,68 @@ jobs:
           # (ExTester wipes the user data dir on every launch), and a failing
           # group does not stop the next one.
           failed=()
+          resources="$TEST_RESOURCES"
+          [[ "$RUNNER_OS" == "Windows" ]] && resources=$(cygpath -u "$TEST_RESOURCES")
+
+          # The VS Code and ChromeDriver binaries both live in the test resources
+          # folder, so anything still running from there belongs to a group that
+          # is over. A survivor would keep the user data dir locked (Windows) and
+          # fail the next group's settings wipe, so it does not outlive its group.
+          kill_leftovers() {
+            if [[ "$RUNNER_OS" == "Windows" ]]; then
+              # shellcheck disable=SC2016 # PowerShell script, expanded by pwsh
+              pwsh -NoProfile -Command '
+                $root = [IO.Path]::GetFullPath($env:TEST_RESOURCES).TrimEnd([IO.Path]::DirectorySeparatorChar) + [IO.Path]::DirectorySeparatorChar
+                $procs = @(Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath -and $_.ExecutablePath.StartsWith($root, [StringComparison]::OrdinalIgnoreCase) })
+                foreach ($p in $procs) {
+                  Write-Host "Killing leftover $($p.Name) ($($p.ProcessId))"
+                  Stop-Process -Id $p.ProcessId -Force -ErrorAction SilentlyContinue
+                }
+                if ($procs.Count) { Wait-Process -Id $procs.ProcessId -Timeout 15 -ErrorAction SilentlyContinue }
+              ' || true
+            else
+              local pids
+              if pids=$(pgrep -f -- "$TEST_RESOURCES/"); then
+                # shellcheck disable=SC2086 # one PID per word
+                echo "Killing leftover processes:" $pids
+                # shellcheck disable=SC2086
+                kill -9 $pids 2>/dev/null || true
+                sleep 2
+              fi
+            fi
+          }
+
+          # Runs one group with a time limit of its own, so a hang costs that
+          # group only and not the job timeout shared by the whole shard. On
+          # expiry the group's VS Code and ChromeDriver are killed, which fails
+          # its pending WebDriver calls, and the runner itself is killed if it
+          # is still there a minute later.
+          run_group() {
+            local group=$1 pid watchdog status=0
+            "${cmd[@]}" &
+            pid=$!
+            (
+              for ((waited = 0; waited < GROUP_TIMEOUT_MINUTES * 60; waited++)); do
+                sleep 1
+                kill -0 "$pid" 2>/dev/null || exit 0
+              done
+              touch "${RUNNER_TEMP}/timed-out-$group"
+              echo "::error title=Test group timed out::$group ran longer than ${GROUP_TIMEOUT_MINUTES} minutes on ${RUNNER_OS} with VS Code ${CODE_VERSION}"
+              kill_leftovers
+              for ((waited = 0; waited < 60; waited++)); do
+                sleep 1
+                kill -0 "$pid" 2>/dev/null || exit 0
+              done
+              kill -TERM "$pid" 2>/dev/null || true
+              sleep 10
+              kill -KILL "$pid" 2>/dev/null || true
+            ) &
+            watchdog=$!
+            wait "$pid" || status=$?
+            wait "$watchdog" || true
+            return "$status"
+          }
+
           if [[ "$RUNNER_OS" == "Linux" ]]; then
             # Framework coverage: every Node process spawned from here (the
             # ExTester/Mocha runner included) dumps V8 coverage into this folder
@@ -119,12 +185,20 @@ jobs:
             else
               cmd=(npm run "test:$group" --workspace=extester-test)
             fi
-            if "${cmd[@]}"; then
+            if run_group "$group"; then
               echo "- ✅ $group" >> "$GITHUB_STEP_SUMMARY"
+            elif [[ -e "${RUNNER_TEMP}/timed-out-$group" ]]; then
+              echo "- ⏱️ $group (timed out after ${GROUP_TIMEOUT_MINUTES} minutes)" >> "$GITHUB_STEP_SUMMARY"
+              failed+=("$group")
             else
               echo "::error title=Test group failed::$group failed on ${RUNNER_OS} with VS Code ${CODE_VERSION}"
               echo "- ❌ $group" >> "$GITHUB_STEP_SUMMARY"
               failed+=("$group")
+            fi
+            kill_leftovers
+            # ChromeDriver truncates its log on every launch: keep each group's.
+            if [[ -f "$resources/chromedriver.log" ]]; then
+              mv -f "$resources/chromedriver.log" "$resources/chromedriver-$group.log" || echo "::warning::Could not keep the ChromeDriver log of $group"
             fi
           done
           if (( ${#failed[@]} )); then
@@ -154,5 +228,5 @@ jobs:
           path: |
             ${{ runner.temp }}/test-resources/screenshots/**/*.png
             ${{ runner.temp }}/test-resources/reports/**/*.json
-            ${{ runner.temp }}/test-resources/chromedriver.log
+            ${{ runner.temp }}/test-resources/chromedriver*.log
             ${{ runner.temp }}/test-resources/crashes/**
