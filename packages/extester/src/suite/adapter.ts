@@ -18,31 +18,11 @@
 import type { VSBrowser } from '../browser';
 import type { ReleaseQuality } from '../util/codeUtil';
 
-/** Test frameworks ExTester can run the UI tests with */
-export const TEST_RUNNERS = ['mocha'] as const;
-
 /** Name of a test framework ExTester can run the UI tests with */
-export type TestRunnerName = (typeof TEST_RUNNERS)[number];
+export type TestRunnerName = 'mocha';
 
 /** Test framework used when none is chosen */
 export const DEFAULT_TEST_RUNNER: TestRunnerName = 'mocha';
-
-/**
- * Validate a test runner name, e.g. one read from the command line or a configuration file
- * @param value requested test runner, `undefined` or empty for the default one
- * @returns the test runner name
- * @throws when the value names no supported test runner
- */
-export function parseTestRunner(value: string | undefined): TestRunnerName {
-	if (value === undefined || value.trim() === '') {
-		return DEFAULT_TEST_RUNNER;
-	}
-	const name = value.trim().toLowerCase();
-	if ((TEST_RUNNERS as readonly string[]).includes(name)) {
-		return name as TestRunnerName;
-	}
-	throw new Error(`Unknown test runner "${value}". Use one of: ${TEST_RUNNERS.join(', ')}.`);
-}
 
 /** Callbacks starting and stopping the VS Code workbench around the test run */
 export interface WorkbenchLifecycle {

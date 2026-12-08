@@ -16,23 +16,8 @@
  */
 
 import assert from 'assert';
-import { createTestRunnerAdapter, loadAdapterModule, parseTestRunner } from '../suite/adapter';
+import { createTestRunnerAdapter, loadAdapterModule } from '../suite/adapter';
 import { MochaAdapter } from '../suite/mocha/mochaAdapter';
-
-describe('parseTestRunner', () => {
-	it('defaults to mocha', () => {
-		assert.strictEqual(parseTestRunner(undefined), 'mocha');
-		assert.strictEqual(parseTestRunner(' '), 'mocha');
-	});
-
-	it('accepts a runner name in any case', () => {
-		assert.strictEqual(parseTestRunner(' Mocha '), 'mocha');
-	});
-
-	it('rejects an unknown runner, listing the supported ones', () => {
-		assert.throws(() => parseTestRunner('unknown-runner'), /Unknown test runner "unknown-runner". Use one of: mocha\./);
-	});
-});
 
 describe('createTestRunnerAdapter', () => {
 	it('creates the Mocha adapter', () => {

@@ -24,10 +24,20 @@ import { CodeShortcut, createCodeShortcut } from '../util/codeShortcut';
 import { CodeUtil, CustomPageObjectsOptions, ReleaseQuality, SeedFilesOptions } from '../util/codeUtil';
 import { Coverage } from '../util/coverage';
 import { registerTypeScript } from '../util/typescript';
-import { createTestRunnerAdapter, DEFAULT_TEST_RUNNER, TestRunnerAdapter, TestRunnerName } from './adapter';
+import { createTestRunnerAdapter, DEFAULT_TEST_RUNNER, TestRunnerAdapter } from './adapter';
 
 export { exitCode, type GlobalFixturesState, type WorkbenchLifecycle } from './adapter';
 export { endRun, screenshotsReport } from './runReport';
+export {
+	DEFAULT_MOCHA_CONFIG_FILES,
+	findMochaConfig,
+	installFailureReports,
+	installGlobalFixtures,
+	readMochaConfig,
+	type FailureReporting,
+	type GlobalFixture,
+	type ReportingBrowser,
+} from './mocha/mochaAdapter';
 
 /**
  * Compares test file paths by their characters, with forward slashes on every platform,
@@ -69,7 +79,7 @@ export function withLocators(testFiles: Iterable<string>, customPageObjects?: Cu
 
 /**
  * Runs the UI tests: owns the VS Code workbench (launch, shutdown, coverage, cleanup) and hands its
- * lifecycle to the adapter of the selected test runner, which loads and runs the test files.
+ * lifecycle to a test runner adapter, which loads and runs the test files.
  */
 export class VSRunner {
 	private readonly adapter: TestRunnerAdapter;
@@ -93,9 +103,8 @@ export class VSRunner {
 		locale?: string,
 		seedFiles?: SeedFilesOptions,
 		private readonly profile?: EditorProfile,
-		testRunner: TestRunnerName = DEFAULT_TEST_RUNNER,
 	) {
-		this.adapter = createTestRunnerAdapter(testRunner, { configFile: config });
+		this.adapter = createTestRunnerAdapter(DEFAULT_TEST_RUNNER, { configFile: config });
 		this.chromeBin = bin;
 		this.customSettings = customSettings;
 		this.codeVersion = codeVersion;
@@ -107,7 +116,7 @@ export class VSRunner {
 	}
 
 	/**
-	 * Start VS Code and run the tests with the selected test runner
+	 * Start VS Code and run the tests with the test runner adapter
 	 * @param testFilesPattern glob pattern of test files to run
 	 * @param logLevel The logging level for the Webdriver
 	 * @return The exit code of the test run
