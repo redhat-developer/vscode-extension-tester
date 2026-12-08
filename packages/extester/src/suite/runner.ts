@@ -15,6 +15,7 @@
  * limitations under the License.
  */
 
+import type { EditorProfile } from '../editor/types';
 import * as fs from 'fs-extra';
 import { globSync } from 'glob';
 import * as yaml from 'js-yaml';
@@ -453,6 +454,7 @@ export class VSRunner {
 		cleanup: boolean = false,
 		locale?: string,
 		seedFiles?: SeedFilesOptions,
+		private readonly profile?: EditorProfile,
 	) {
 		this.mochaOptions = this.loadConfig(config);
 		this.chromeBin = bin;
@@ -490,6 +492,7 @@ export class VSRunner {
 				this.customPageObjects,
 				this.locale,
 				this.seedFiles,
+				this.profile,
 			);
 			let coverage: Coverage | undefined;
 			let shortcut: CodeShortcut | undefined;

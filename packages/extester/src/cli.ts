@@ -16,13 +16,41 @@
  * limitations under the License.
  */
 
-import { program } from 'commander';
+import { Option, program } from 'commander';
 import { ExTester } from './extester';
 import { ReleaseQuality } from './util/codeUtil';
 import { loadConfig } from './config';
 import type { IPackageOptions } from '@vscode/vsce';
 import type { ExTesterConfig } from './config';
+import { createDefaultRegistry } from './editor/registry';
+import type { InstalledEditorOptions } from './editor/sources/installedSource';
 import pjson from '../package.json';
+
+/** `--code_path`: test in an installed editor */
+function codePathOption(): Option {
+	return new Option(
+		'--code_path <path>',
+		'Test in an installed VS Code or editor built on it (macOS .app bundle, install folder or executable) instead of downloading VS Code',
+	);
+}
+
+/** `--editor`: test in an editor found in its profile's default install locations */
+function editorOption(): Option {
+	return new Option('--editor <id>', `Test in an installed editor found in its default install location (${createDefaultRegistry().ids().join(', ')})`);
+}
+
+type EditorConfig = { codePath?: string; editor?: string };
+
+/**
+ * The installed editor to test in: the CLI options first, then the config sections in the order
+ * given. CodeUtil falls back to CODE_PATH and CODE_EDITOR. Exported for unit testing.
+ */
+export function editorOptions(cmd: { code_path?: string; editor?: string }, ...sections: EditorConfig[]): InstalledEditorOptions {
+	return {
+		codePath: cmd.code_path ?? sections.find((section) => section.codePath)?.codePath,
+		editor: cmd.editor ?? sections.find((section) => section.editor)?.editor,
+	};
+}
 
 /**
  * Parses a JSON string from the --package_options CLI flag into an IPackageOptions object.
@@ -64,11 +92,13 @@ program
 	.option('-t, --type <type>', 'Type of VS Code release (stable/insider)')
 	.option('-n, --no_cache', 'Skip using cached version and download fresh copy without caching it', false)
 	.option('--config <path>', 'Path to extester.config.json configuration file')
+	.addOption(codePathOption())
+	.addOption(editorOption())
 	.action(
 		withErrors(async (cmd) => {
 			const cfg = await loadConfig(cmd.config);
 			const setup = cfg.setup ?? {};
-			const extest = new ExTester(cmd.storage ?? setup.storage, codeStream(cmd.type ?? setup.type));
+			const extest = new ExTester(cmd.storage ?? setup.storage, codeStream(cmd.type ?? setup.type), undefined, undefined, editorOptions(cmd, setup));
 			await extest.downloadCode(cmd.code_version ?? setup.vscodeVersion, cmd.no_cache || setup.noCache);
 		}),
 	);
@@ -84,11 +114,13 @@ program
 	.option('-t, --type <type>', 'Type of VS Code release (stable/insider)')
 	.option('-n, --no_cache', 'Skip using cached version and download fresh copy without caching it', false)
 	.option('--config <path>', 'Path to extester.config.json configuration file')
+	.addOption(codePathOption())
+	.addOption(editorOption())
 	.action(
 		withErrors(async (cmd) => {
 			const cfg = await loadConfig(cmd.config);
 			const setup = cfg.setup ?? {};
-			const extest = new ExTester(cmd.storage ?? setup.storage, codeStream(cmd.type ?? setup.type));
+			const extest = new ExTester(cmd.storage ?? setup.storage, codeStream(cmd.type ?? setup.type), undefined, undefined, editorOptions(cmd, setup));
 			await extest.downloadChromeDriver(cmd.code_version ?? setup.vscodeVersion, cmd.no_cache || setup.noCache);
 		}),
 	);
@@ -103,11 +135,19 @@ program
 	.option('-t, --type <type>', 'Type of VS Code release (stable/insider)')
 	.option('-i, --install_dependencies', 'Automatically install extensions your extension depends on', false)
 	.option('--config <path>', 'Path to extester.config.json configuration file')
+	.addOption(codePathOption())
+	.addOption(editorOption())
 	.action(
 		withErrors(async (cmd) => {
 			const cfg = await loadConfig(cmd.config);
 			const setup = cfg.setup ?? {};
-			const extest = new ExTester(cmd.storage ?? setup.storage, codeStream(cmd.type ?? setup.type), cmd.extensions_dir ?? setup.extensionsDir);
+			const extest = new ExTester(
+				cmd.storage ?? setup.storage,
+				codeStream(cmd.type ?? setup.type),
+				cmd.extensions_dir ?? setup.extensionsDir,
+				undefined,
+				editorOptions(cmd, setup),
+			);
 			const packageOptions = parsePackageOptions(cmd.package_options) ?? setup.packageOptions;
 			await extest.installVsix({
 				vsixFile: cmd.vsix_file,
@@ -125,11 +165,19 @@ program
 	.option('-t, --type <type>', 'Type of VS Code release (stable/insider)')
 	.option('-p, --pre_release', 'Installs the pre-release version of the extension')
 	.option('--config <path>', 'Path to extester.config.json configuration file')
+	.addOption(codePathOption())
+	.addOption(editorOption())
 	.action(
 		withErrors(async (id, ids, cmd) => {
 			const cfg = await loadConfig(cmd.config);
 			const setup = cfg.setup ?? {};
-			const extest = new ExTester(cmd.storage ?? setup.storage, codeStream(cmd.type ?? setup.type), cmd.extensions_dir ?? setup.extensionsDir);
+			const extest = new ExTester(
+				cmd.storage ?? setup.storage,
+				codeStream(cmd.type ?? setup.type),
+				cmd.extensions_dir ?? setup.extensionsDir,
+				undefined,
+				editorOptions(cmd, setup),
+			);
 			await extest.installFromMarketplace(id, cmd.pre_release);
 			if (ids && ids.length > 0) {
 				for (const idx of ids) {
@@ -151,11 +199,19 @@ program
 	.option('-i, --install_dependencies', 'Automatically install extensions your extension depends on', false)
 	.option('-n, --no_cache', 'Skip using cached version and download fresh copy without caching it', false)
 	.option('--config <path>', 'Path to extester.config.json configuration file')
+	.addOption(codePathOption())
+	.addOption(editorOption())
 	.action(
 		withErrors(async (cmd) => {
 			const cfg = await loadConfig(cmd.config);
 			const setup = cfg.setup ?? {};
-			const extest = new ExTester(cmd.storage ?? setup.storage, codeStream(cmd.type ?? setup.type), cmd.extensions_dir ?? setup.extensionsDir);
+			const extest = new ExTester(
+				cmd.storage ?? setup.storage,
+				codeStream(cmd.type ?? setup.type),
+				cmd.extensions_dir ?? setup.extensionsDir,
+				undefined,
+				editorOptions(cmd, setup),
+			);
 			const packageOptions = parsePackageOptions(cmd.package_options) ?? setup.packageOptions;
 			await extest.setupRequirements({
 				vscodeVersion: cmd.code_version ?? setup.vscodeVersion,
@@ -190,6 +246,8 @@ program
 		false,
 	)
 	.option('--config <path>', 'Path to extester.config.json configuration file')
+	.addOption(codePathOption())
+	.addOption(editorOption())
 	.option(
 		'-L, --locale <locale>',
 		'Set the display language locale for VS Code (e.g. ru, zh-cn, fr). Requires the matching language pack extension to be installed.',
@@ -204,6 +262,7 @@ program
 				codeStream(cmd.type ?? run.type),
 				cmd.extensions_dir ?? run.extensionsDir,
 				cmd.coverage ?? run.coverage,
+				editorOptions(cmd, run),
 			);
 			const customPageObjectsPath = cmd.custom_page_objects ?? run.customPageObjects;
 			await extest.runTests(files, {
@@ -230,14 +289,17 @@ program
 	.option('-c, --code_version <version>', 'Version of VS Code, use `min`/`max` for the oldest/latest VS Code supported by ExTester')
 	.option('-t, --type <type>', 'Type of VS Code release (stable/insider)')
 	.option('--config <path>', 'Path to extester.config.json configuration file')
+	.addOption(codePathOption())
+	.addOption(editorOption())
 	.option(
 		'--default_version <version>',
 		'Version of stable VS Code to use when neither --code_version, CODE_VERSION nor the config sets one, instead of `latest`. Insider always defaults to `latest`.',
 	)
 	.action(
 		withErrors(async (cmd) => {
-			const target = setupAndRunTarget(cmd, await loadConfig(cmd.config));
-			const extest = new ExTester(target.storage, target.type);
+			const cfg = await loadConfig(cmd.config);
+			const target = setupAndRunTarget(cmd, cfg);
+			const extest = new ExTester(target.storage, target.type, undefined, undefined, editorOptions(cmd, cfg.setup ?? {}, cfg.run ?? {}));
 			// min/max are stable version numbers, which the insider stream does not list
 			const fallback = target.type === ReleaseQuality.Stable ? cmd.default_version : undefined;
 			const resolved = await extest.resolveSetup(target.vscodeVersion ?? fallback);
@@ -271,6 +333,8 @@ program
 		false,
 	)
 	.option('--config <path>', 'Path to extester.config.json configuration file')
+	.addOption(codePathOption())
+	.addOption(editorOption())
 	.option(
 		'-L, --locale <locale>',
 		'Set the display language locale for VS Code (e.g. ru, zh-cn, fr). Requires the matching language pack extension to be installed.',
@@ -287,6 +351,7 @@ program
 				target.type,
 				cmd.extensions_dir ?? setup.extensionsDir ?? run.extensionsDir,
 				cmd.coverage ?? run.coverage,
+				editorOptions(cmd, setup, run),
 			);
 			const packageOptions = parsePackageOptions(cmd.package_options) ?? setup.packageOptions;
 			const customPageObjectsPath = cmd.custom_page_objects ?? run.customPageObjects;

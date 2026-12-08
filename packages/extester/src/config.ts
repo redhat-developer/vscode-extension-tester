@@ -40,7 +40,10 @@ export interface ExTesterSetupConfig {
 	/** Automatically install extensions your extension depends on from the marketplace. Defaults to `false`. */
 	installDependencies?: boolean;
 	/** Skip using a cached download and fetch a fresh copy. Defaults to `false`. */
-	noCache?: boolean;
+	noCache?: boolean; /** Path to an installed VS Code or editor built on it (macOS `.app` bundle, install folder, or its executable) to test in instead of downloading VS Code. Defaults to `$CODE_PATH`. */
+	codePath?: string;
+	/** Editor profile to find in its default install location when `codePath` is not set (`vscode`). Defaults to `$CODE_EDITOR`. */
+	editor?: string;
 }
 
 /**
@@ -81,7 +84,10 @@ export interface ExTesterRunConfig {
 	/** Display language locale for VS Code (e.g. `ru`, `zh-cn`, `fr`). Requires the matching language pack extension to be installed. */
 	locale?: string;
 	/** Experimental: launch VS Code (1.147+) with a window that is never shown or focused, so a local run does not take over the screen. Defaults to `false`. */
-	hiddenWindow?: boolean;
+	hiddenWindow?: boolean; /** Path to an installed VS Code or editor built on it (macOS `.app` bundle, install folder, or its executable) to test in instead of downloading VS Code. Defaults to `$CODE_PATH`. */
+	codePath?: string;
+	/** Editor profile to find in its default install location when `codePath` is not set (`vscode`). Defaults to `$CODE_EDITOR`. */
+	editor?: string;
 }
 
 /**

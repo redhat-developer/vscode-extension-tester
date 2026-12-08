@@ -1,0 +1,212 @@
+/**
+ * Licensed to the Apache Software Foundation (ASF) under one or more
+ * contributor license agreements.  See the NOTICE file distributed with
+ * this work for additional information regarding copyright ownership.
+ * The ASF licenses this file to You under the Apache License, Version 2.0
+ * (the "License", destination); you may not use this file except in compliance with
+ * the License.  You may obtain a copy of the License at
+ *
+ *      https://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+
+import * as path from 'node:path';
+import { expandLocation, findInstallationLayout, getExtensionGallery, InstallationLayout } from '../installation';
+import { BaseEditorProfile } from '../profiles/baseProfile';
+import { createDefaultRegistry, EditorRegistry } from '../registry';
+import { EditorInstallation, EditorProfile, EditorSource, ProductJson, ReleaseQuality } from '../types';
+
+/** Environment variable with the path of an installed editor, the default of `--code_path` */
+export const CODE_PATH_ENV = 'CODE_PATH';
+/** Environment variable with an editor profile id, the default of `--editor` */
+export const CODE_EDITOR_ENV = 'CODE_EDITOR';
+
+/** Which installed editor to test in */
+export interface InstalledEditorOptions {
+	/** Path of the installation: a macOS `.app` bundle, an install folder, or its executable */
+	codePath?: string;
+	/** Profile id; finds the editor in the profile's default install locations when `codePath` is not set */
+	editor?: string;
+}
+
+/** The options with the environment variables filling what is not set. Empty values count as not set. */
+export function installedEditorOptions(options: InstalledEditorOptions = {}, env: NodeJS.ProcessEnv = process.env): InstalledEditorOptions {
+	return {
+		codePath: firstSet(options.codePath, env[CODE_PATH_ENV]),
+		editor: firstSet(options.editor, env[CODE_EDITOR_ENV]),
+	};
+}
+
+/** The first value that is set and not empty */
+function firstSet(...values: (string | undefined)[]): string | undefined {
+	return values.find((value) => !!value);
+}
+
+/** True when the options ask for an installed editor instead of a download */
+export function wantsInstalledEditor(options: InstalledEditorOptions): boolean {
+	return !!(options.codePath || options.editor);
+}
+
+/** A profile for an editor no registered profile recognizes: everything comes from its product.json */
+export function createGenericProfile(product: ProductJson): EditorProfile {
+	return new BaseEditorProfile({
+		id: 'generic',
+		displayName: product.nameLong ?? product.nameShort ?? 'Editor built on VS Code',
+		applicationNames: product.applicationName ? [product.applicationName] : [],
+	});
+}
+
+/** The layout of an installation in one of the profile's default install locations */
+function findInProfileLocations(profile: EditorProfile, platform: NodeJS.Platform, env: NodeJS.ProcessEnv): InstallationLayout {
+	const locations = profile.installLocations(platform);
+	for (const location of locations) {
+		const expanded = expandLocation(location, env);
+		const layout = expanded ? findInstallationLayout(expanded, platform) : undefined;
+		if (layout) {
+			return layout;
+		}
+	}
+	const tried = locations.length > 0 ? ` (${locations.join(', ')})` : '';
+	throw new Error(`${profile.displayName} was not found in its default install locations${tried}. Set --code_path to where it is installed.`);
+}
+
+/**
+ * Find an installed editor and describe it.
+ * @throws with a message the user can act on when the editor cannot be found or used
+ */
+export function resolveInstallation(
+	options: InstalledEditorOptions,
+	registry: EditorRegistry = createDefaultRegistry(),
+	platform: NodeJS.Platform = process.platform,
+	env: NodeJS.ProcessEnv = process.env,
+): { installation: EditorInstallation; profile: EditorProfile } {
+	const named = options.editor ? registry.get(options.editor) : undefined;
+	let layout: InstallationLayout | undefined;
+	if (options.codePath) {
+		const codePath = path.resolve(options.codePath);
+		layout = findInstallationLayout(codePath, platform);
+		if (!layout) {
+			throw new Error(
+				`No VS Code installation found at ${codePath}: expected a macOS .app bundle, an install folder with resources/app/product.json, or its executable`,
+			);
+		}
+	} else if (named) {
+		layout = findInProfileLocations(named, platform, env);
+	} else {
+		throw new Error('Set --code_path or --editor to test in an installed editor');
+	}
+
+	const product = layout.product;
+	const profile = named ?? registry.detect(product) ?? createGenericProfile(product);
+	const displayName = product.nameLong ?? profile.displayName;
+	if (!layout.executablePath) {
+		throw new Error(`No executable of ${displayName} found in ${layout.root}`);
+	}
+	const baseVersion = profile.baseVersion(product, layout.packageVersion);
+	if (!baseVersion) {
+		throw new Error(`Cannot tell which VS Code version ${displayName} at ${layout.root} is built on: its product.json and package.json name none`);
+	}
+	return {
+		profile,
+		installation: {
+			profileId: profile.id,
+			displayName,
+			root: layout.root,
+			executablePath: layout.executablePath,
+			cliPath: layout.cliPath,
+			product,
+			editorVersion: product.version ?? layout.packageVersion ?? baseVersion,
+			baseVersion,
+			quality: product.quality === ReleaseQuality.Insider ? ReleaseQuality.Insider : ReleaseQuality.Stable,
+			gallery: getExtensionGallery(product),
+		},
+	};
+}
+
+/**
+ * An editor the user installed. ExTester never downloads or changes it: tests run in it as it
+ * is, with ExTester's own user data dir and, unless set otherwise, its own extensions folder.
+ */
+export class InstalledSource implements EditorSource {
+	readonly root: string;
+	readonly quality: ReleaseQuality;
+	private warnedIgnoredVersion = false;
+
+	constructor(
+		readonly installation: EditorInstallation,
+		readonly profile: EditorProfile,
+	) {
+		this.root = installation.root;
+		this.quality = installation.quality;
+	}
+
+	/** Find an installed editor by options and environment */
+	static resolve(options: InstalledEditorOptions, registry?: EditorRegistry, platform?: NodeJS.Platform, env?: NodeJS.ProcessEnv): InstalledSource {
+		const { installation, profile } = resolveInstallation(options, registry, platform, env);
+		return new InstalledSource(installation, profile);
+	}
+
+	executablePath(): string {
+		return this.installation.executablePath;
+	}
+
+	cliPath(): string {
+		return this.installation.cliPath;
+	}
+
+	async versions(): Promise<string[]> {
+		return [this.installation.baseVersion];
+	}
+
+	/** The installed editor is what it is: a requested version cannot change it, and gets a warning */
+	async resolveVersion(requested: string): Promise<string> {
+		const { baseVersion } = this.installation;
+		if (requested !== 'latest' && requested !== baseVersion && !this.warnedIgnoredVersion) {
+			this.warnedIgnoredVersion = true;
+			console.warn('\x1b[33m%s\x1b[0m', `WARNING: VS Code version ${requested} is ignored: tests run in ${this.describe()}`);
+		}
+		return baseVersion;
+	}
+
+	async prepare(requested: string): Promise<void> {
+		await this.resolveVersion(requested);
+		console.log(`Using installed ${this.describe()}, skipping download`);
+	}
+
+	/** The base version: editors built on VS Code may print their own version for `-v` */
+	currentVersion(): string {
+		return this.installation.baseVersion;
+	}
+
+	/** No manifest to read: the version comes from the binary, which is always there */
+	async componentVersion(): Promise<undefined> {
+		return undefined;
+	}
+
+	/** Keep extensions a test run installs out of the editor the user works in */
+	defaultExtensionsDir(storage: string): string {
+		return path.join(storage, 'extensions');
+	}
+
+	runEnvironment(): Record<string, string> {
+		return {
+			[CODE_PATH_ENV]: this.installation.root,
+			[CODE_EDITOR_ENV]: this.profile.id === 'generic' ? '' : this.profile.id,
+		};
+	}
+
+	installedEditor(): EditorInstallation {
+		return this.installation;
+	}
+
+	describe(): string {
+		const { displayName, editorVersion, baseVersion, root } = this.installation;
+		const version = editorVersion === baseVersion ? editorVersion : `${editorVersion} (VS Code ${baseVersion})`;
+		return `${displayName} ${version} at ${root}`;
+	}
+}

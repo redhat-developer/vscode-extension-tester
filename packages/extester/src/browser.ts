@@ -80,7 +80,7 @@ export class VSBrowser {
 	static readonly browserName = 'vscode';
 	private readonly storagePath: string;
 	/** The editor under test; decides its extra settings and launch arguments */
-	private readonly profile: EditorProfile = VSCODE_PROFILE;
+	private readonly profile: EditorProfile;
 	private readonly extensionsFolder: string | undefined;
 	private readonly customSettings: object;
 	private _driver!: WebDriver;
@@ -121,6 +121,7 @@ export class VSBrowser {
 		customPageObjects?: CustomPageObjectsOptions,
 		locale: string = '',
 		seedFiles?: SeedFilesOptions,
+		profile: EditorProfile = VSCODE_PROFILE,
 	) {
 		this.storagePath = process.env.TEST_RESOURCES ? process.env.TEST_RESOURCES : path.resolve(DEFAULT_STORAGE_FOLDER);
 		this.extensionsFolder = process.env.EXTENSIONS_FOLDER ? process.env.EXTENSIONS_FOLDER : undefined;
@@ -131,6 +132,7 @@ export class VSBrowser {
 		this.customPageObjects = customPageObjects;
 		this.locale = locale;
 		this.seedFiles = seedFiles;
+		this.profile = profile;
 		this._startTimestamp = this.formatTimestamp(new Date());
 		// Known before start(): test files read `isHiddenWindow` when they load, which is
 		// before the global setup launches VS Code.

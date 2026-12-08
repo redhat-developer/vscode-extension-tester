@@ -908,7 +908,7 @@ describe('CodeUtil Chromium version discovery', function () {
 		getChromiumVersionFromBinary(): string | undefined;
 		getExistingCodeVersion(): string;
 		getExecutablePath(): string;
-		codeFolder: string;
+		getCodeFolder(): string;
 	};
 	const originalGetJSON = Download.getJSON;
 	const originalGetFile = Download.getFile;
@@ -949,7 +949,7 @@ describe('CodeUtil Chromium version discovery', function () {
 			throw new Error('network unreachable');
 		};
 		await fs.outputFile(
-			path.join(util.codeFolder, 'resources', 'app', 'ThirdPartyNotices.txt'),
+			path.join(util.getCodeFolder(), 'resources', 'app', 'ThirdPartyNotices.txt'),
 			'This project incorporates chromium version 123.0.6312.4 (https://chromium.googlesource.com)\n',
 		);
 
