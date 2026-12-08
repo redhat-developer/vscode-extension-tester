@@ -15,7 +15,6 @@
  * limitations under the License.
  */
 
-import * as childProcess from 'child_process';
 import * as fs from 'fs-extra';
 import * as path from 'path';
 import { parse as parseJsonc, printParseErrorCode, type ParseError } from 'jsonc-parser';
@@ -24,15 +23,16 @@ import { HIDDEN_WINDOW_ENV } from './hiddenWindow';
 import * as vsce from '@vscode/vsce';
 import type { IPackageOptions } from '@vscode/vsce';
 import { VSRunner } from '../suite/runner';
-import { Unpack } from './unpack';
 import { logging } from 'selenium-webdriver';
 import { Download } from './download';
 import { DEFAULT_STORAGE_FOLDER } from '../extester';
+import { EditorDistribution, ReleaseQuality } from '../editor/types';
+import { EditorCli } from '../editor/editorCli';
+import { parseChromiumVersionFromManifest, parseComponentVersionFromManifest, vscodeLinuxArch } from '../editor/distributions/vscodeDistribution';
+import { VSCODE_PROFILE } from '../editor/profiles/vscode';
+import { userDataDir } from '../launch/launchConfiguration';
 
-export enum ReleaseQuality {
-	Stable = 'stable',
-	Insider = 'insider',
-}
+export { ReleaseQuality };
 
 export interface CustomPageObjectsOptions {
 	/**
@@ -401,23 +401,18 @@ export function resolveMacExecutable(codeFolder: string, type: ReleaseQuality): 
 	return undefined;
 }
 
-/** One component entry in VS Code's cgmanifest.json */
-type ManifestRegistration = { version?: string; component?: { git?: { name?: string } } };
-
 export class CodeUtil {
 	private readonly codeFolder: string;
-	private readonly downloadPlatform: string;
 	private readonly downloadFolder: string;
 	private readonly releaseType: ReleaseQuality;
+	private readonly distribution: EditorDistribution;
 	private executablePath!: string;
 	private macExecutableResolved = false;
 	private cliPath!: string;
 	private cliPathResolved = false;
-	private cliEnv!: string;
 	private availableVersions: string[];
 	private readonly extensionsFolder: string | undefined;
 	private readonly coverage: boolean | undefined;
-	private readonly env: NodeJS.ProcessEnv = { ...process.env };
 	private cachedCodeVersion: string | undefined;
 
 	/**
@@ -428,38 +423,26 @@ export class CodeUtil {
 	 */
 	constructor(folder: string = DEFAULT_STORAGE_FOLDER, type: ReleaseQuality = ReleaseQuality.Stable, extensionsFolder?: string, coverage?: boolean) {
 		this.availableVersions = [];
-		this.downloadPlatform = this.getPlatform();
+		const distribution = VSCODE_PROFILE.distribution;
+		if (!distribution) {
+			throw new Error(`${VSCODE_PROFILE.displayName} has no download distribution`);
+		}
+		this.distribution = distribution;
 		this.downloadFolder = path.resolve(folder);
 		const extensionsDir = extensionsFolder ?? process.env.EXTENSIONS_FOLDER;
 		this.extensionsFolder = extensionsDir ? path.resolve(extensionsDir) : undefined;
 		this.coverage = coverage;
 		this.releaseType = type;
 
-		if (type === ReleaseQuality.Stable) {
-			this.codeFolder = path.join(this.downloadFolder, process.platform === 'darwin' ? 'Visual Studio Code.app' : `VSCode-${this.downloadPlatform}`);
-		} else {
-			this.codeFolder = path.join(
-				this.downloadFolder,
-				process.platform === 'darwin' ? 'Visual Studio Code - Insiders.app' : `VSCode-${this.downloadPlatform}-insider`,
-			);
-		}
+		this.codeFolder = this.distribution.installFolder(this.downloadFolder, type);
 		this.findExecutables();
-		// remove unsafe env variables from current process to avoid spam messages like:
-		// Node.js environment variables are disabled because this process is invoked by other apps.
-		// See https://github.com/microsoft/vscode/issues/204005
-		for (const key in this.env) {
-			if (key.startsWith('NODE_')) {
-				delete this.env[key];
-			}
-		}
 	}
 
 	/**
 	 * Get all versions for the given release stream
 	 */
 	async getVSCodeVersions(): Promise<string[]> {
-		const apiUrl = `https://update.code.visualstudio.com/api/releases/${this.releaseType}`;
-		return await Download.getJSON<string[]>(apiUrl);
+		return await this.distribution.versions(this.releaseType);
 	}
 
 	/**
@@ -505,111 +488,9 @@ export class CodeUtil {
 		console.log(`Downloading VS Code: ${literalVersion} / ${this.releaseType}`);
 		if (!fs.existsSync(this.getExecutablePath()) || this.getExistingCodeVersion() !== literalVersion || noCache) {
 			this.cachedCodeVersion = undefined;
-			fs.mkdirpSync(this.downloadFolder);
-
-			const url = ['https://update.code.visualstudio.com', version, this.downloadPlatform, this.releaseType].join('/');
-			const isTarGz = this.downloadPlatform.includes('linux');
-			const fileExtension = isTarGz ? 'tar.gz' : 'zip';
-			let versionPart = '';
-			if (this.releaseType === ReleaseQuality.Stable) {
-				versionPart = `-${this.releaseType}`;
-			}
-
-			let fileName;
-			if (noCache) {
-				fileName = this.releaseType + '.' + fileExtension;
-			} else {
-				fileName = literalVersion + versionPart + '.' + fileExtension;
-			}
-			const zipPath = path.join(this.downloadFolder, fileName);
-
-			if (!noCache && fs.existsSync(zipPath)) {
-				console.log(`VS Code archive ${fileName} already exists in storage folder, skipping download`);
-			} else {
-				console.log(`Downloading VS Code from: ${url}`);
-				await Download.getFile(url, zipPath, true);
-				console.log(`Downloaded VS Code into ${zipPath}`);
-			}
-
-			// A corrupted archive (truncated download, stale cache entry) produces a broken
-			// VS Code install that fails much later in confusing ways ("installation appears
-			// to be corrupt", extension host not starting). Verify the archive up front and
-			// re-download once before unpacking.
-			if (!this.verifyArchiveIntegrity(zipPath)) {
-				console.warn(`VS Code archive ${fileName} is corrupted, re-downloading...`);
-				await fs.remove(zipPath);
-				await Download.getFile(url, zipPath, true);
-				if (!this.verifyArchiveIntegrity(zipPath)) {
-					throw new Error(`Downloaded VS Code archive is corrupted: ${zipPath}`);
-				}
-			}
-
-			const tempPrefix = path.join(this.downloadFolder, 'vscode-temp-');
-			console.log(`Unpacking VS Code into ${this.downloadFolder}`);
-			const target = await fs.mkdtemp(tempPrefix);
-
-			try {
-				await Unpack.unpack(zipPath, target);
-				let rootDir = target;
-				const files = await fs.readdir(target);
-				if (files.length === 1) {
-					rootDir = path.join(target, files[0]);
-				}
-				await fs.move(rootDir, this.codeFolder, { overwrite: true });
-				if (process.platform === 'darwin') {
-					// Remove macOS quarantine attribute that may be inherited from the downloaded
-					// zip on newer macOS versions (Sequoia / Tahoe), which would prevent
-					// the hardened-runtime app bundle from launching via ChromeDriver.
-					try {
-						childProcess.execSync(`xattr -r -d com.apple.quarantine "${this.codeFolder}"`, { stdio: 'ignore', timeout: 30_000 });
-					} catch {
-						// xattr -d exits non-zero when the attribute is absent. Verify that
-						// quarantine is actually gone; only fail if it persists.
-						try {
-							const attrs = childProcess.execSync(`xattr "${this.codeFolder}"`, { timeout: 10_000 }).toString();
-							if (attrs.includes('com.apple.quarantine')) {
-								throw new Error(`Failed to remove quarantine attribute from ${this.codeFolder}`);
-							}
-						} catch (verifyErr) {
-							if (verifyErr instanceof Error && verifyErr.message.includes('Failed to remove quarantine')) {
-								throw verifyErr;
-							}
-							// xattr listing itself failed — attribute is likely absent
-						}
-					}
-				}
-				console.log('Success!');
-				if (noCache) {
-					await fs.remove(zipPath);
-					console.log('Removed downloaded archive as --no_cache is active');
-				}
-			} finally {
-				await fs.remove(target);
-			}
+			await this.distribution.download({ requested: version, resolved: literalVersion, quality: this.releaseType }, this.downloadFolder, noCache);
 		} else {
 			console.log('VS Code exists in local cache, skipping download');
-		}
-	}
-
-	/**
-	 * Check that a downloaded VS Code archive is a readable, complete archive.
-	 * Returns true when the archive passes the check or when no suitable
-	 * verification tool is available on the current platform.
-	 */
-	private verifyArchiveIntegrity(archive: string): boolean {
-		if (process.platform === 'win32') {
-			// No archive test tool is guaranteed to exist on Windows — skip verification
-			return true;
-		}
-		try {
-			if (archive.endsWith('.tar.gz')) {
-				childProcess.execSync(`tar -tzf "${archive}"`, { stdio: 'ignore', timeout: 120_000 });
-			} else {
-				childProcess.execSync(`unzip -t -qq "${archive}"`, { stdio: 'ignore', timeout: 120_000 });
-			}
-			return true;
-		} catch {
-			return false;
 		}
 	}
 
@@ -647,24 +528,16 @@ export class CodeUtil {
 		return this.cliPath;
 	}
 
-	private getCliInitCommand(): string {
-		// --no-deprecation: VS Code's own cliProcessMain.js still calls url.parse(), which Node 22+
-		// (bundled since VS Code ~1.100) reports as DEP0169 on stderr during --install-extension.
-		// Cannot use the targeted --disable-warning=DEP0169 flag: it requires Node >= 20.11,
-		// but the minimum supported VS Code (1.90) ships Node 20.9.
-		return `${this.cliEnv} "${this.getExecutablePath()}" --no-deprecation "${this.getCliPath()}"`;
+	/** The test instance's CLI, built on the paths as they are now (the macOS binary resolves after download) */
+	private cli(): EditorCli {
+		return new EditorCli(
+			{ executablePath: this.getExecutablePath(), cliPath: this.getCliPath() },
+			{ userDataDir: userDataDir(this.downloadFolder), extensionsDir: this.extensionsFolder },
+		);
 	}
 
 	private installExt(pathOrID: string, preRelease?: boolean): void {
-		let command = `${this.getCliInitCommand()} --force --install-extension "${pathOrID}"`;
-		if (preRelease) {
-			command += ' --pre-release';
-		}
-		if (this.extensionsFolder) {
-			command += ` --extensions-dir="${this.extensionsFolder}"`;
-		}
-		command += ` --user-data-dir="${path.join(this.downloadFolder, 'settings')}"`;
-		childProcess.execSync(command, { stdio: 'inherit', timeout: 120_000 });
+		this.cli().installExtension(pathOrID, preRelease);
 	}
 
 	/**
@@ -681,7 +554,7 @@ export class CodeUtil {
 			return;
 		}
 		const settings = this.parseSettings(settingsPath);
-		const target = path.join(this.downloadFolder, 'settings', 'User', 'settings.json');
+		const target = path.join(userDataDir(this.downloadFolder), 'User', 'settings.json');
 		fs.mkdirpSync(path.dirname(target));
 		fs.writeJSONSync(target, settings, { spaces: '\t' });
 		console.log(`Writing code settings for setup phase to ${target}`);
@@ -692,18 +565,7 @@ export class CodeUtil {
 	 * @param paths vararg paths to files or folders to open
 	 */
 	open(...paths: string[]): void {
-		const segments = paths.map((f) => `"${f}"`).join(' ');
-		const userDataDir = path.join(this.downloadFolder, 'settings');
-		// Unlike --install-extension, an open request is not handled by cli.js itself: it
-		// spawns a second, detached Electron process (without ELECTRON_RUN_AS_NODE) that
-		// forwards the paths to the running instance over IPC. That process initializes the
-		// Chromium sandbox before any VS Code code runs, so on Linux hosts where the sandbox
-		// is unavailable (chrome-sandbox not setuid root, or unprivileged user namespaces
-		// blocked by AppArmor on Ubuntu 24.04+) it aborts immediately. Because it is detached
-		// with its output ignored, the CLI still exits 0 and nothing gets opened. The test
-		// instance itself is launched with --no-sandbox, so the forwarding process needs it too.
-		const command = `${this.getCliInitCommand()} -r ${segments} --no-sandbox --user-data-dir="${userDataDir}"`;
-		childProcess.execSync(command, { timeout: 30000 });
+		this.cli().open(...paths);
 	}
 
 	/**
@@ -742,12 +604,7 @@ export class CodeUtil {
 			// resolved only when actually uninstalling — the no-op path must work
 			// from a directory without a package.json (e.g. plain test runs)
 			const pjson = require(path.resolve('package.json'));
-			const extension = `${pjson.publisher}.${pjson.name}`;
-			let command = `${this.getCliInitCommand()} --uninstall-extension "${extension}"`;
-			if (this.extensionsFolder) {
-				command += ` --extensions-dir="${this.extensionsFolder}"`;
-			}
-			childProcess.execSync(command, { stdio: 'inherit', timeout: 60_000 });
+			this.cli().uninstallExtension(`${pjson.publisher}.${pjson.name}`);
 		}
 	}
 
@@ -829,8 +686,7 @@ export class CodeUtil {
 		try {
 			// the download must stay inside the try block so that a network failure
 			// can still fall back to the offline lookup below
-			const manifest = await this.downloadCgManifest(codeVersion, literalVersion);
-			const version = CodeUtil.parseChromiumVersionFromManifest(manifest);
+			const version = await this.componentVersionFromManifest('chromium', codeVersion, literalVersion);
 			if (!version) {
 				throw new Error('No Chromium registration found in cgmanifest.json');
 			}
@@ -862,13 +718,12 @@ export class CodeUtil {
 			return localElectron;
 		}
 
-		let manifest: unknown;
+		let version: string | undefined;
 		try {
-			manifest = await this.downloadCgManifest(codeVersion, literalVersion);
+			version = await this.componentVersionFromManifest('electron', codeVersion, literalVersion);
 		} catch {
 			// reported below with the version that was asked for
 		}
-		const version = CodeUtil.parseComponentVersionFromManifest(manifest, 'electron');
 		if (!version) {
 			throw new Error(`Unable to determine the Electron version of VS Code ${literalVersion}`);
 		}
@@ -891,25 +746,15 @@ export class CodeUtil {
 	}
 
 	/**
-	 * Download VS Code's cgmanifest.json, which registers the bundled Chromium
-	 * and Electron versions, for the release branch of a given version.
+	 * Look up a bundled component version in VS Code's cgmanifest.json for the
+	 * release branch of a given version.
 	 */
-	private async downloadCgManifest(codeVersion: string, literalVersion: string): Promise<unknown> {
-		let revision = literalVersion;
-		if (literalVersion.endsWith('-insider')) {
-			if (codeVersion === 'latest') {
-				revision = 'main';
-			} else {
-				revision = literalVersion.substring(0, literalVersion.indexOf('-insider'));
-				revision = `release/${revision.substring(0, revision.lastIndexOf('.'))}`;
-			}
-		} else {
-			revision = `release/${revision.substring(0, revision.lastIndexOf('.'))}`;
-		}
-
-		const manifestPath = path.join(this.downloadFolder, 'manifest.json');
-		await Download.getFile(`https://raw.githubusercontent.com/Microsoft/vscode/${revision}/cgmanifest.json`, manifestPath);
-		return JSON.parse(fs.readFileSync(manifestPath, 'utf-8'));
+	private async componentVersionFromManifest(component: 'chromium' | 'electron', codeVersion: string, literalVersion: string): Promise<string | undefined> {
+		return await this.distribution.componentVersion?.(
+			component,
+			{ requested: codeVersion, resolved: literalVersion, quality: this.releaseType },
+			this.downloadFolder,
+		);
 	}
 
 	/**
@@ -919,7 +764,7 @@ export class CodeUtil {
 	 * first-entry behavior as a fallback.
 	 */
 	static parseChromiumVersionFromManifest(manifest: unknown): string | undefined {
-		return CodeUtil.parseComponentVersionFromManifest(manifest, 'chromium') ?? CodeUtil.getManifestRegistrations(manifest)[0]?.version;
+		return parseChromiumVersionFromManifest(manifest);
 	}
 
 	/**
@@ -927,12 +772,7 @@ export class CodeUtil {
 	 * cgmanifest.json. Returns undefined when it is not registered.
 	 */
 	static parseComponentVersionFromManifest(manifest: unknown, name: string): string | undefined {
-		return CodeUtil.getManifestRegistrations(manifest).find((reg) => reg?.component?.git?.name === name)?.version;
-	}
-
-	private static getManifestRegistrations(manifest: unknown): ManifestRegistration[] {
-		const registrations = (manifest as { registrations?: ManifestRegistration[] } | undefined)?.registrations;
-		return Array.isArray(registrations) ? registrations : [];
+		return parseComponentVersionFromManifest(manifest, name);
 	}
 
 	/**
@@ -950,18 +790,7 @@ export class CodeUtil {
 	 * binary's process.versions in ELECTRON_RUN_AS_NODE mode.
 	 */
 	private getRuntimeVersionFromBinary(component: 'chrome' | 'electron'): string | undefined {
-		const script = `console.log(process.versions.${component})`;
-		let out: Buffer;
-		try {
-			const command = `${this.cliEnv} "${this.getExecutablePath()}"`;
-			out = childProcess.execSync(`${command} -e "${script}"`, { env: this.env, timeout: 30_000 });
-		} catch {
-			return undefined;
-		}
-		const version = out.toString().trim().split('\n').pop()?.trim() ?? '';
-		// Chromium versions have four parts, Electron versions three
-		const pattern = component === 'chrome' ? /^\d+(\.\d+){3}$/ : /^\d+(\.\d+){2}$/;
-		return pattern.test(version) ? version : undefined;
+		return this.cli().runtimeVersion(component);
 	}
 
 	/**
@@ -1024,43 +853,8 @@ export class CodeUtil {
 		if (this.cachedCodeVersion) {
 			return this.cachedCodeVersion;
 		}
-		const command = `${this.cliEnv} "${this.getExecutablePath()}" "${this.getCliPath()}"`;
-		const out = childProcess.execSync(`${command} -v`, { env: this.env, timeout: 30_000 });
-		this.cachedCodeVersion = out.toString().split('\n')[0];
+		this.cachedCodeVersion = this.cli().version();
 		return this.cachedCodeVersion;
-	}
-
-	/**
-	 * Construct the platform string based on OS
-	 */
-	private getPlatform(): string {
-		let platform: string = process.platform;
-		const arch = process.arch;
-		this.cliEnv = 'ELECTRON_RUN_AS_NODE=1';
-
-		if (platform === 'linux') {
-			platform += `-${CodeUtil.getLinuxDownloadArch(arch)}`;
-		} else if (platform === 'win32') {
-			switch (arch) {
-				case 'arm64': {
-					platform += '-arm64';
-					break;
-				}
-				case 'x64': {
-					platform += '-x64';
-					break;
-				}
-				default: {
-					throw new Error(`Unknown Platform: ${arch}`);
-				}
-			}
-			platform += '-archive';
-			this.cliEnv = `set ${this.cliEnv} &&`;
-		} else if (platform === 'darwin') {
-			platform += '-universal';
-		}
-
-		return platform;
 	}
 
 	/**
@@ -1069,7 +863,7 @@ export class CodeUtil {
 	 * (linux-arm is a 404); every other architecture keeps Node's name.
 	 */
 	static getLinuxDownloadArch(arch: string = process.arch): string {
-		return arch === 'arm' ? 'armhf' : arch;
+		return vscodeLinuxArch(arch);
 	}
 
 	/**
@@ -1093,7 +887,12 @@ export class CodeUtil {
 	}
 
 	/**
-	 * Setup paths specific to used OS
+	 * Setup paths specific to used OS.
+	 *
+	 * This lookup is the authoritative one for the VS Code that ExTester downloads, until
+	 * CodeUtil reads its installation with readInstallationLayout (editor/installation.ts),
+	 * which finds installed editors. Until then a layout fix belongs in both; the
+	 * 'executable discovery parity' tests check that they agree on VS Code's layouts.
 	 */
 	private findExecutables(): void {
 		this.cliPath = path.join(this.codeFolder, 'resources', 'app', 'out', 'cli.js');

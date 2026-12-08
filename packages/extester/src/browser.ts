@@ -32,11 +32,12 @@ import {
 	seedKeybindingsFile,
 	seedSnippetsDir,
 	removeDirWithRetry,
-	flagConflictWarnings,
-	overriddenDefaultKeys,
 	validateUserDataDirLength,
 } from './util/codeUtil';
 import { DEFAULT_STORAGE_FOLDER } from './extester';
+import { EditorProfile } from './editor/types';
+import { VSCODE_PROFILE } from './editor/profiles/vscode';
+import { crashesDir as crashDumpDir, launchArguments, userDataDir, userSettings as mergeUserSettings } from './launch/launchConfiguration';
 import { DriverUtil } from './util/driverUtil';
 import { browserLaunchEnvironment, formatLaunchFailure, isSessionNotCreated } from './util/launchDiagnostics';
 import {
@@ -78,6 +79,8 @@ export class VSBrowser {
 	static readonly baseVersion = '1.37.0';
 	static readonly browserName = 'vscode';
 	private readonly storagePath: string;
+	/** The editor under test; decides its extra settings and launch arguments */
+	private readonly profile: EditorProfile = VSCODE_PROFILE;
 	private readonly extensionsFolder: string | undefined;
 	private readonly customSettings: object;
 	private _driver!: WebDriver;
@@ -160,7 +163,7 @@ export class VSBrowser {
 	 * seeded keybindings and snippets, and the locale.
 	 */
 	private async prepareUserDataDir(): Promise<void> {
-		const settingsDir = path.join(this.storagePath, 'settings');
+		const settingsDir = userDataDir(this.storagePath);
 		const userSettings = path.join(settingsDir, 'User');
 		const languagePacksPath = path.join(settingsDir, 'languagepacks.json');
 
@@ -192,24 +195,13 @@ export class VSBrowser {
 			await removeDirWithRetry(settingsDir);
 		}
 
-		let mergedSettings: Record<string, unknown> = getDefaultSettings(this.codeVersion);
-		if (Object.keys(this.customSettings).length > 0) {
+		const custom = this.customSettings as Record<string, unknown>;
+		if (Object.keys(custom).length > 0) {
 			console.log('Detected user defined code settings');
-			// Several defaults are load-bearing for the framework itself (e.g. custom
-			// title bar and dialogs for the page objects, reduced motion for stable
-			// waits, disabled updates) — make it visible when custom settings change them.
-			const custom = this.customSettings as Record<string, unknown>;
-			const overridden = overriddenDefaultKeys(mergedSettings, custom);
-			if (overridden.length > 0) {
-				const diff = overridden.map((key) => `${key} (${JSON.stringify(mergedSettings[key])} -> ${JSON.stringify(custom[key])})`);
-				console.log('\x1b[33m%s\x1b[0m', `WARNING: Custom settings override framework defaults: ${diff.join(', ')}`);
-			}
-			// CLI flags beat settings.json in VS Code, so settings trying to
-			// re-enable what an always-on launch flag disables are silently dead.
-			for (const warning of flagConflictWarnings(custom)) {
-				console.log('\x1b[33m%s\x1b[0m', `WARNING: ${warning}`);
-			}
-			mergedSettings = { ...mergedSettings, ...this.customSettings };
+		}
+		const { settings: mergedSettings, warnings } = mergeUserSettings(getDefaultSettings(this.codeVersion), this.profile, this.codeVersion, custom);
+		for (const warning of warnings) {
+			console.log('\x1b[33m%s\x1b[0m', `WARNING: ${warning}`);
 		}
 
 		fs.mkdirpSync(path.join(userSettings, 'globalStorage'));
@@ -242,65 +234,39 @@ export class VSBrowser {
 	 * visible window opens another folder.
 	 */
 	private async launch(codePath: string, resources: string[]): Promise<VSBrowser> {
-		const settingsDir = path.join(this.storagePath, 'settings');
+		const settingsDir = userDataDir(this.storagePath);
 		// Crash dumps are redirected into the storage folder so CI can collect
 		// them as failure artifacts alongside screenshots and driver logs.
-		const crashesDir = path.join(this.storagePath, 'crashes');
+		const crashesDir = crashDumpDir(this.storagePath);
 		fs.mkdirpSync(crashesDir);
 
-		const args = [
-			'--no-sandbox',
-			'--disable-dev-shm-usage',
-			// Determinism flags used by Microsoft's own harnesses (@vscode/test-electron
-			// and the VS Code smoke tests): the updater, experiments and telemetry must
-			// not vary behavior mid-run, and workspace trust has to be off from the very
-			// first window - the injected settings.json only applies after the profile
-			// is read, while the flag applies immediately.
-			'--disable-updates',
-			'--disable-workspace-trust',
-			'--disable-telemetry',
-			'--disable-experiments',
-			'--no-cached-data',
-			'--disable-gpu-sandbox',
-			`--crash-reporter-directory=${crashesDir}`,
-			`--user-data-dir=${path.join(this.storagePath, 'settings')}`,
-		];
-
-		if (this.locale) {
-			args.push(`--locale=${this.locale}`);
-		}
-
-		if (this.extensionsFolder) {
-			args.push(`--extensions-dir=${this.extensionsFolder}`);
-		}
-
+		let extensionDevelopmentPath: string | undefined;
 		if (process.env.EXTENSION_DEV_PATH) {
 			// absolute, so the launch does not depend on the working directory VS Code starts in
-			const extensionDevPath = path.resolve(process.env.EXTENSION_DEV_PATH);
-			if (!fs.existsSync(extensionDevPath)) {
-				console.log('\x1b[33m%s\x1b[0m', `WARNING: EXTENSION_DEV_PATH does not exist: ${extensionDevPath}`);
+			extensionDevelopmentPath = path.resolve(process.env.EXTENSION_DEV_PATH);
+			if (!fs.existsSync(extensionDevelopmentPath)) {
+				console.log('\x1b[33m%s\x1b[0m', `WARNING: EXTENSION_DEV_PATH does not exist: ${extensionDevelopmentPath}`);
 			}
-			args.push(`--extensionDevelopmentPath=${extensionDevPath}`);
 		}
 
 		if (this.hiddenWindow) {
 			// yellow like the other notices, so it is clear the run uses an experimental mode
 			console.log('\x1b[33m%s\x1b[0m', 'Launching VS Code with a hidden window (--hidden-window, experimental)');
-			args.push(...hiddenWindowArgs(this.storagePath, !!process.env.EXTENSION_DEV_PATH));
 		}
 
-		// Open initial resources with the launch itself instead of a post-launch
-		// second-instance CLI call: when such a call lands while VS Code is still
-		// starting up, VS Code >= 1.123.0 corrupts webview resource streaming for
-		// the whole window (microsoft/vscode#330243, #2454).
-		for (const resource of resources) {
-			args.push(VSBrowser.resourceToLaunchArg(resource));
-		}
-
-		const extraArgs = ['--skip-welcome', '--skip-sessions-welcome', '--skip-release-notes'];
+		const args = launchArguments({
+			storagePath: this.storagePath,
+			profile: this.profile,
+			baseVersion: this.codeVersion,
+			locale: this.locale,
+			extensionsDir: this.extensionsFolder,
+			extensionDevelopmentPath,
+			hiddenWindowArgs: this.hiddenWindow ? hiddenWindowArgs(this.storagePath, !!process.env.EXTENSION_DEV_PATH) : [],
+			resourceArgs: resources.map((resource) => VSBrowser.resourceToLaunchArg(resource)),
+		});
 		const options = new Options()
 			.setChromeBinaryPath(codePath)
-			.addArguments(...args, ...extraArgs)
+			.addArguments(...args)
 			.windowTypes('webview') as Options;
 
 		const prefs = new logging.Preferences();
