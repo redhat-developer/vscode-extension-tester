@@ -100,6 +100,23 @@ jobs:
       - name: 🔧 Install - Test Project
         run: npm install --workspace=extester-test
 
+      - name: 🖥️ Set display resolution to 1920x1080 (windows)
+        # Hosted Windows runners boot at 1024x768, so maximized VS Code is
+        # 1024x720 and moves menus into the title bar's "More" overflow.
+        # Match the 1920x1080 Xvfb screen used on Linux (run-test-groups.sh).
+        if: ${{ runner.os == 'Windows' }}
+        shell: pwsh
+        run: |
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+          Get-DisplayResolution | Out-String | Write-Host
+          Add-Type -AssemblyName System.Windows.Forms
+          $bounds = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          Write-Host "Primary screen: $($bounds.Width)x$($bounds.Height)"
+          if ($bounds.Width -ne 1920 -or $bounds.Height -ne 1080) {
+            Write-Error "Display resolution is $($bounds.Width)x$($bounds.Height), expected 1920x1080"
+            exit 1
+          }
+
       - name: 🔍 Run Tests
         # Runs the groups one after another, each with its own time limit,
         # ChromeDriver log and cleanup (see the script).
