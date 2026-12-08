@@ -21,7 +21,7 @@ const contextMenu = await item.select();
 
 ## Menus in the More Menu
 
-In a narrow window, menus that do not fit the title bar are shown in the **More** (`...`) menu. For such an item, `select()` opens the More menu and then the item's submenu, and returns that submenu.
+In a narrow window, menus that do not fit the title bar are shown in the **More** (`...`) menu. For such an item, `select()` opens the More menu and then the item's submenu, and returns that submenu. If the menu fits the title bar again by the time you call `select()` (for example, the window was resized), it opens the menu from the title bar instead.
 
 ```typescript
 // true when the menu is reached through the More menu

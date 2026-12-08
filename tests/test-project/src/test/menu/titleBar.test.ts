@@ -110,13 +110,17 @@ import { ActivityBar, TitleBar, ContextMenu, TitleBarItem, EditorView, InputBox,
 			await VSBrowser.instance.driver.wait(async () => (await bar.getItem('Help'))?.isOverflowed(), 5000, 'Help menu did not move to the More menu');
 		});
 
-		after(async function () {
-			await new InputBox().cancel().catch(() => undefined);
+		async function restoreSize(): Promise<void> {
 			if (wasMaximized) {
 				await VSBrowser.instance.maximize();
 			} else {
 				await VSBrowser.instance.setSize(original.width, original.height);
 			}
+		}
+
+		after(async function () {
+			await new InputBox().cancel().catch(() => undefined);
+			await restoreSize();
 			bar = new TitleBar();
 		});
 
@@ -146,6 +150,22 @@ import { ActivityBar, TitleBar, ContextMenu, TitleBarItem, EditorView, InputBox,
 			// the command palette, not another Help item, opened
 			expect(await input.getText()).to.equal('>');
 			await input.cancel();
+		});
+
+		// keep last: it widens the window again
+		it('select opens the menu from the title bar once it fits again', async function () {
+			const item = await bar.getItem('Help');
+			expect(item?.isOverflowed()).is.true;
+			await restoreSize();
+			await VSBrowser.instance.driver.wait(
+				async () => (await new TitleBar().getItem('Help'))?.isOverflowed() === false,
+				5000,
+				'Help menu did not move back to the title bar',
+			);
+			const menu = await item!.select();
+			// the Help menu itself, not the More menu with a Help submenu
+			expect(await menu.hasItem('Show All Commands')).is.true;
+			await menu.close();
 		});
 	});
 

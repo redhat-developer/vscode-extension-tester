@@ -151,17 +151,38 @@ export class TitleBarItem extends MenuItem {
 		return this.overflowed;
 	}
 
+	/**
+	 * Open the menu. For a menu in the "More" (...) menu, open the "More" menu and then the submenu
+	 * of the same name; if the menu fits the title bar again by now (the window was resized or had not
+	 * finished its layout when this item was created), open it from the title bar instead.
+	 * @returns the opened menu
+	 * @throws when the menu is in neither the title bar nor the "More" menu
+	 */
 	async select(): Promise<ContextMenu> {
-		const menu = await this.open();
 		if (!this.overflowed) {
-			return menu;
+			return await this.open();
 		}
+		if (await this.isMenuButtonDisplayed()) {
+			return await new TitleBarItem(this.label, this.parent).select();
+		}
+		const menu = await this.open();
 		const submenu = await menu.getItem(this.label);
 		if (!submenu) {
 			await menu.close();
 			throw new Error(`Title bar menu '${this.label}' was not found in the 'More' (...) menu`);
 		}
 		return (await submenu.select()) as ContextMenu;
+	}
+
+	/**
+	 * Whether the menu's own title bar button is visible, i.e. the menu fits the title bar
+	 */
+	private async isMenuButtonDisplayed(): Promise<boolean> {
+		try {
+			return await this.parent.findElement(TitleBar.locators.TitleBar.itemConstructor(this.label)).isDisplayed();
+		} catch {
+			return false;
+		}
 	}
 
 	private async open(): Promise<ContextMenu> {
