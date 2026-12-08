@@ -148,9 +148,10 @@ export interface EditorSource {
 	versions(): Promise<string[]>;
 	/**
 	 * The VS Code version a requested version stands for: `latest` is the newest available.
+	 * @param offline resolve without network: `latest` is the version on disk
 	 * @throws when the source cannot provide the version
 	 */
-	resolveVersion(requested: string): Promise<string>;
+	resolveVersion(requested: string, offline?: boolean): Promise<string>;
 	/** Make the editor ready on disk: download it when needed */
 	prepare(requested: string, noCache: boolean): Promise<void>;
 	/**

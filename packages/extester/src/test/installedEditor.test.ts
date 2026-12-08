@@ -28,8 +28,10 @@ import {
 	ReleaseQuality,
 	VSCODE_PROFILE,
 	createGenericProfile,
+	fromEnvironment,
 	installedEditorOptions,
 	resolveInstallation,
+	selectEditorLayer,
 	wantsInstalledEditor,
 } from '../editor';
 import { CodeUtil } from '../util/codeUtil';
@@ -53,6 +55,44 @@ function fakeLinuxInstall(root: string, product: ProductJson, packageVersion?: s
 	if (product.applicationName) {
 		fs.outputFileSync(path.join(root, product.applicationName), '');
 	}
+}
+
+/**
+ * An installation laid out as on the current platform, so CodeUtil (which reads the current
+ * platform) finds it: a .app bundle on macOS, a folder with <nameShort>.exe on Windows.
+ * Returns the installation root.
+ */
+function fakeInstall(dir: string, product: ProductJson, packageVersion: string): string {
+	if (process.platform === 'darwin') {
+		const root = path.join(dir, `${product.nameLong}.app`);
+		const app = path.join(root, 'Contents', 'Resources', 'app');
+		fs.outputJSONSync(path.join(app, 'product.json'), product);
+		fs.outputJSONSync(path.join(app, 'package.json'), { version: packageVersion });
+		fs.outputFileSync(path.join(root, 'Contents', 'MacOS', product.nameShort ?? 'Code'), '');
+		return root;
+	}
+	const root = path.join(dir, 'install');
+	fakeLinuxInstall(root, product, packageVersion);
+	if (process.platform === 'win32') {
+		fs.outputFileSync(path.join(root, `${product.nameShort}.exe`), '');
+	}
+	return root;
+}
+
+/** Snapshot the environment and restore it in place, as CodeUtil.runTests does */
+function preserveEnvironment(): void {
+	let saved: NodeJS.ProcessEnv = {};
+	beforeEach(() => {
+		saved = { ...process.env };
+	});
+	afterEach(() => {
+		for (const key of Object.keys(process.env)) {
+			if (!(key in saved)) {
+				delete process.env[key];
+			}
+		}
+		Object.assign(process.env, saved);
+	});
 }
 
 describe('Installed editors (#2744)', () => {
@@ -171,24 +211,84 @@ describe('Installed editors (#2744)', () => {
 		it('needs a path or an editor', () => {
 			assert.throws(() => resolveInstallation({}, undefined, 'linux'), /Set --code_path or --editor/);
 		});
+
+		describe('macOS bundles', () => {
+			let app: string;
+
+			beforeEach(() => {
+				app = path.join(tmp, 'Applications', 'Visual Studio Code.app');
+				const resources = path.join(app, 'Contents', 'Resources', 'app');
+				fs.outputJSONSync(path.join(resources, 'product.json'), VSCODE_PRODUCT);
+				fs.outputJSONSync(path.join(resources, 'package.json'), { version: '1.149.0' });
+				fs.outputFileSync(path.join(resources, 'bin', 'code'), '#!/bin/sh');
+				fs.outputFileSync(path.join(app, 'Contents', 'MacOS', 'Code'), '');
+			});
+
+			it('takes the bundle itself', () => {
+				const { installation } = resolveInstallation({ codePath: app }, undefined, 'darwin');
+				assert.strictEqual(installation.root, fs.realpathSync(app));
+				assert.strictEqual(installation.executablePath, path.join(fs.realpathSync(app), 'Contents', 'MacOS', 'Code'));
+				assert.strictEqual(installation.cliPath, path.join(fs.realpathSync(app), 'Contents', 'Resources', 'app', 'out', 'cli.js'));
+			});
+
+			it('finds the bundle from the code command, six levels below it', function () {
+				const link = path.join(tmp, 'usr-local-bin-code');
+				try {
+					fs.symlinkSync(path.join(app, 'Contents', 'Resources', 'app', 'bin', 'code'), link);
+				} catch {
+					// symbolic links need extra rights on Windows
+					this.skip();
+				}
+				assert.strictEqual(resolveInstallation({ codePath: link }, undefined, 'darwin').installation.root, fs.realpathSync(app));
+			});
+
+			it('finds the bundle from its executable', () => {
+				const executable = path.join(app, 'Contents', 'MacOS', 'Code');
+				assert.strictEqual(resolveInstallation({ codePath: executable }, undefined, 'darwin').installation.root, fs.realpathSync(app));
+			});
+
+			it('finds nothing outside a bundle', () => {
+				assert.throws(() => resolveInstallation({ codePath: path.join(tmp, 'Applications') }, undefined, 'darwin'), /No VS Code installation found/);
+			});
+		});
 	});
 
 	describe('options', () => {
-		it('fills unset options from CODE_PATH and CODE_EDITOR, ignoring empty values', () => {
-			assert.deepStrictEqual(installedEditorOptions({ editor: 'vscode' }, { CODE_PATH: '/opt/code', CODE_EDITOR: 'other' }), {
+		it('reads EXTESTER_CODE_PATH and EXTESTER_EDITOR', () => {
+			assert.deepStrictEqual(fromEnvironment({ EXTESTER_CODE_PATH: '/opt/code', EXTESTER_EDITOR: 'vscode', CODE_PATH: '/elsewhere' }), {
 				codePath: '/opt/code',
 				editor: 'vscode',
 			});
-			assert.deepStrictEqual(installedEditorOptions({}, { CODE_PATH: '', CODE_EDITOR: '' }), { codePath: undefined, editor: undefined });
 			assert.ok(!wantsInstalledEditor({}));
 			assert.ok(wantsInstalledEditor({ editor: 'vscode' }));
 		});
 
-		it('takes CLI options over the config sections, in order', () => {
-			assert.deepStrictEqual(editorOptions({ editor: 'vscode' }, { codePath: '/setup', editor: 'other' }, { codePath: '/run' }), {
-				codePath: '/setup',
+		it('takes path and editor as one pair from the first layer that sets either', () => {
+			assert.deepStrictEqual(selectEditorLayer([{ editor: 'vscode' }, { codePath: '/config' }, { codePath: '/env', editor: 'other' }]), {
+				codePath: undefined,
 				editor: 'vscode',
 			});
+			assert.deepStrictEqual(selectEditorLayer([undefined, { codePath: '', editor: '' }, { codePath: '/env' }]), { codePath: '/env', editor: undefined });
+			assert.deepStrictEqual(selectEditorLayer([{}, {}]), { codePath: undefined, editor: undefined });
+		});
+
+		describe('environment', () => {
+			preserveEnvironment();
+
+			it('uses the environment only when no other layer names an editor', () => {
+				process.env.EXTESTER_CODE_PATH = '/env';
+				process.env.EXTESTER_EDITOR = '';
+				assert.deepStrictEqual(installedEditorOptions({ editor: 'vscode' }), { codePath: undefined, editor: 'vscode' });
+				assert.deepStrictEqual(installedEditorOptions(undefined, {}), { codePath: '/env', editor: undefined });
+			});
+		});
+
+		it('takes CLI options over the config sections, in order', () => {
+			assert.deepStrictEqual(editorOptions({ editor: 'vscode' }, { codePath: '/setup' }, { codePath: '/run' }), {
+				codePath: undefined,
+				editor: 'vscode',
+			});
+			assert.deepStrictEqual(editorOptions({}, { editor: 'vscode' }, { codePath: '/run' }), { codePath: undefined, editor: 'vscode' });
 			assert.deepStrictEqual(editorOptions({}, {}, { codePath: '/run' }), { codePath: '/run', editor: undefined });
 		});
 
@@ -218,15 +318,15 @@ describe('Installed editors (#2744)', () => {
 			assert.strictEqual(source.currentVersion(), '1.149.0');
 			assert.strictEqual(await source.componentVersion(), undefined);
 			assert.strictEqual(source.defaultExtensionsDir('/storage'), path.join('/storage', 'extensions'));
-			assert.deepStrictEqual(source.runEnvironment(), { CODE_PATH: fs.realpathSync(root), CODE_EDITOR: 'vscode' });
+			assert.deepStrictEqual(source.runEnvironment(), { EXTESTER_CODE_PATH: fs.realpathSync(root), EXTESTER_EDITOR: 'vscode' });
 		});
 
-		it('a generic editor is found again through CODE_PATH alone', () => {
+		it('a generic editor is found again through EXTESTER_CODE_PATH alone', () => {
 			const root = path.join(tmp, 'other');
 			fakeLinuxInstall(root, { applicationName: 'other', version: '1.126.0' });
 			assert.deepStrictEqual(InstalledSource.resolve({ codePath: root }, undefined, 'linux').runEnvironment(), {
-				CODE_PATH: fs.realpathSync(root),
-				CODE_EDITOR: '',
+				EXTESTER_CODE_PATH: fs.realpathSync(root),
+				EXTESTER_EDITOR: '',
 			});
 		});
 
@@ -244,27 +344,41 @@ describe('Installed editors (#2744)', () => {
 			assert.strictEqual(source.installedEditor(), undefined);
 			assert.strictEqual(source.defaultExtensionsDir(), undefined);
 		});
+
+		it('a download source resolves offline to the version on disk', async () => {
+			const source = new DownloadSource(VSCODE_PROFILE, tmp, ReleaseQuality.Stable, 'linux');
+			(source as unknown as { versions: () => Promise<string[]> }).versions = async () => {
+				throw new Error('offline runs must not ask the update service');
+			};
+			(source as unknown as { currentVersion: () => string }).currentVersion = () => '1.148.0';
+			assert.strictEqual(await source.resolveVersion('latest', true), '1.148.0');
+			assert.strictEqual(await source.resolveVersion('1.147.0', true), '1.147.0');
+		});
 	});
 
-	describe('CodeUtil with an installed editor', function () {
-		const savedEnv = { ...process.env };
+	describe('CodeUtil with an installed editor', () => {
+		preserveEnvironment();
 		let root: string;
 
-		beforeEach(function () {
-			// the fake installation is a Linux one
-			if (process.platform !== 'linux') {
-				this.skip();
-			}
-			root = path.join(tmp, 'install');
-			fakeLinuxInstall(root, { ...VSCODE_PRODUCT, applicationName: 'code' }, '1.149.0');
+		beforeEach(() => {
+			root = fakeInstall(tmp, VSCODE_PRODUCT, '1.149.0');
 			delete process.env.EXTENSIONS_FOLDER;
-			delete process.env.CODE_PATH;
-			delete process.env.CODE_EDITOR;
+			delete process.env.EXTESTER_CODE_PATH;
+			delete process.env.EXTESTER_EDITOR;
 		});
 
-		afterEach(() => {
-			process.env = { ...savedEnv };
-		});
+		function quietly<T>(run: () => T): T {
+			const originalLog = console.log;
+			const originalWarn = console.warn;
+			console.log = () => {};
+			console.warn = () => {};
+			try {
+				return run();
+			} finally {
+				console.log = originalLog;
+				console.warn = originalWarn;
+			}
+		}
 
 		it('uses the installation, its base version, and a private extensions folder', async () => {
 			const storage = path.join(tmp, 'storage');
@@ -273,14 +387,8 @@ describe('Installed editors (#2744)', () => {
 			// no network: the installed editor stands for its base version
 			assert.strictEqual(await code.resolveVersion('latest'), '1.149.0');
 			assert.strictEqual((code as unknown as { extensionsFolder: string }).extensionsFolder, path.join(storage, 'extensions'));
-			const originalLog = console.log;
-			console.log = () => {};
-			try {
-				await code.downloadVSCode('latest');
-			} finally {
-				console.log = originalLog;
-			}
-			assert.ok(!fs.existsSync(path.join(storage, 'VSCode-linux-x64')), 'nothing is downloaded');
+			await quietly(() => code.downloadVSCode('latest'));
+			assert.ok(!fs.existsSync(storage) || fs.readdirSync(storage).length === 0, 'nothing is downloaded');
 		});
 
 		it('keeps an extensions folder that was asked for', () => {
@@ -288,8 +396,41 @@ describe('Installed editors (#2744)', () => {
 			assert.strictEqual((code as unknown as { extensionsFolder: string }).extensionsFolder, path.join(tmp, 'exts'));
 		});
 
-		it('is found through CODE_PATH, as the CodeUtil in VSBrowser finds it', () => {
-			process.env.CODE_PATH = root;
+		it('keeps the private extensions folder when EXTENSIONS_FOLDER is empty', () => {
+			process.env.EXTENSIONS_FOLDER = '';
+			const storage = path.join(tmp, 'storage');
+			const code = new CodeUtil(storage, ReleaseQuality.Stable, undefined, undefined, { codePath: root });
+			assert.strictEqual((code as unknown as { extensionsFolder: string }).extensionsFolder, path.join(storage, 'extensions'));
+		});
+
+		it('runs offline with the base version whatever version is asked for', async () => {
+			const code = new CodeUtil(path.join(tmp, 'storage'), ReleaseQuality.Stable, undefined, undefined, { codePath: root });
+			assert.strictEqual(await quietly(() => code.getEditorSource().resolveVersion('1.150.0', true)), '1.149.0');
+		});
+
+		it('warns that an insider request is ignored for a stable installation', () => {
+			const warnings: string[] = [];
+			const originalWarn = console.warn;
+			console.warn = (_format: string, message: string) => warnings.push(message);
+			try {
+				new CodeUtil(path.join(tmp, 'storage'), ReleaseQuality.Insider, undefined, undefined, { codePath: root });
+				new CodeUtil(path.join(tmp, 'storage'), ReleaseQuality.Stable, undefined, undefined, { codePath: root });
+			} finally {
+				console.warn = originalWarn;
+			}
+			assert.strictEqual(warnings.length, 1);
+			assert.match(warnings[0], /Release type insider is ignored: tests run in Visual Studio Code 1\.149\.0 at /);
+		});
+
+		it('reads the offline Chromium version from the app folder', () => {
+			const code = new CodeUtil(path.join(tmp, 'storage'), ReleaseQuality.Stable, undefined, undefined, { codePath: root });
+			const appFolder = path.dirname(path.dirname(code.getEditorSource().cliPath()));
+			fs.outputFileSync(path.join(appFolder, 'ThirdPartyNotices.txt'), 'chromium version 142.0.7444.175 (https://chromium.googlesource.com)\n');
+			assert.strictEqual(code.getChromiumVersionOffline(), '142.0.7444.175');
+		});
+
+		it('is found through EXTESTER_CODE_PATH, as the CodeUtil in VSBrowser finds it', () => {
+			process.env.EXTESTER_CODE_PATH = root;
 			assert.strictEqual(new CodeUtil(path.join(tmp, 'storage')).getCodeFolder(), fs.realpathSync(root));
 		});
 
@@ -299,7 +440,7 @@ describe('Installed editors (#2744)', () => {
 			assert.strictEqual(resolved.vscodeVersion, '1.149.0');
 			assert.strictEqual(resolved.codeFolder, fs.realpathSync(root));
 			assert.strictEqual(resolved.editor?.profileId, 'vscode');
-			assert.strictEqual(resolved.editor?.executablePath, path.join(fs.realpathSync(root), 'code'));
+			assert.strictEqual(resolved.editor?.executablePath, InstalledSource.resolve({ codePath: root }).executablePath());
 		});
 
 		it('downloads VS Code when no installed editor is set', () => {

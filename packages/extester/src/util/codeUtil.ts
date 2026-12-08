@@ -393,7 +393,7 @@ export class CodeUtil {
 	 * Defaults to the `EXTENSIONS_FOLDER` environment variable when not given, and to a folder in
 	 * the storage folder for an installed editor.
 	 * @param editor An installed editor to test in instead of downloading VS Code. Defaults to the
-	 * `CODE_PATH` and `CODE_EDITOR` environment variables.
+	 * `EXTESTER_CODE_PATH` and `EXTESTER_EDITOR` environment variables.
 	 */
 	constructor(
 		folder: string = DEFAULT_STORAGE_FOLDER,
@@ -409,7 +409,12 @@ export class CodeUtil {
 			: new DownloadSource(VSCODE_PROFILE, this.downloadFolder, type);
 		// an installed editor has one release stream, its own
 		this.releaseType = this.source.quality;
-		const extensionsDir = extensionsFolder ?? process.env.EXTENSIONS_FOLDER ?? this.source.defaultExtensionsDir(this.downloadFolder);
+		// the default stream is stable, so only an insider request can be told apart from the default
+		if (type === ReleaseQuality.Insider && this.source.quality !== ReleaseQuality.Insider) {
+			console.warn('\x1b[33m%s\x1b[0m', `WARNING: Release type ${type} is ignored: tests run in ${this.source.describe()}`);
+		}
+		// an empty value counts as not set, so an installed editor never falls back to its own extensions
+		const extensionsDir = [extensionsFolder, process.env.EXTENSIONS_FOLDER, this.source.defaultExtensionsDir(this.downloadFolder)].find((dir) => !!dir);
 		this.extensionsFolder = extensionsDir ? path.resolve(extensionsDir) : undefined;
 		this.coverage = coverage;
 	}
@@ -582,13 +587,7 @@ export class CodeUtil {
 	 */
 	async runTests(testFilesPattern: string[], runOptions: RunOptions = DEFAULT_RUN_OPTIONS): Promise<number> {
 		const requested = runOptions.vscodeVersion ?? DEFAULT_RUN_OPTIONS.vscodeVersion;
-		let literalVersion: string;
-		if (!runOptions.offline) {
-			literalVersion = await this.source.resolveVersion(requested);
-		} else {
-			// offline: the editor on disk is the only version there is
-			literalVersion = requested === 'latest' ? this.getExistingCodeVersion() : requested;
-		}
+		const literalVersion = await this.source.resolveVersion(requested, !!runOptions.offline);
 
 		// Save the original environment so we can restore it after the test run
 		const savedEnv = { ...process.env };
@@ -773,7 +772,9 @@ export class CodeUtil {
 	 * Attempt to get chromium version from a downloaded copy of vs code
 	 */
 	getChromiumVersionOffline(): string {
-		const manifestPath = path.join(this.getCodeFolder(), 'resources', 'app', 'ThirdPartyNotices.txt');
+		// the app folder holds out/cli.js: Contents/Resources/app on macOS, a commit folder on Windows 1.109+
+		const appFolder = path.dirname(path.dirname(this.getCliPath()));
+		const manifestPath = path.join(appFolder, 'ThirdPartyNotices.txt');
 		const text = fs.readFileSync(manifestPath).toString();
 		const matches = new RegExp(/chromium\sversion\s(.*)\s\(/).exec(text);
 		if (matches?.[1]) {

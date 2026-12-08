@@ -42,7 +42,7 @@ To run TypeScript tests without compiling them first, see [TypeScript Tests](/vs
   ```
 
 - `CODE_TYPE` - release stream to use when `-t`/`--type` is not passed; `insider` selects the insider stream, anything else selects stable.
-- `CODE_PATH` - path of an installed VS Code or editor built on it to test in instead of downloading VS Code, the same as `--code_path`. `CODE_EDITOR` finds an editor in its default install location, the same as `--editor`. See [Testing in an Installed Editor](/vscode-extension-tester/guides/installed-editors/).
+- `EXTESTER_CODE_PATH` - path of an installed VS Code or editor built on it to test in instead of downloading VS Code, the same as `--code_path`. `EXTESTER_EDITOR` finds an editor in its default install location, the same as `--editor`. Both are used only when neither the CLI nor the config names an editor. See [Testing in an Installed Editor](/vscode-extension-tester/guides/installed-editors/).
 - `EXTESTER_HIDDEN_WINDOW` - (experimental) `true` launches VS Code (1.147+) with a window that is never shown or focused, the same as `--hidden_window`. See [Running With a Hidden Window](/vscode-extension-tester/guides/hidden-window/).
 - `MOCHA_GREP` / `MOCHA_INVERT` - override Mocha's `grep`/`invert` for the run without touching the mocharc file (`MOCHA_INVERT` applies only for the exact string `"true"`).
 
@@ -401,8 +401,8 @@ Controls VS Code + ChromeDriver download and extension installation. Used by `ge
 | `settings`            | string                    | —                                             | `-o` / `--code_settings`        | Custom `settings.json` applied before setup-phase CLI steps (e.g. proxy settings for marketplace installs) |
 | `installDependencies` | boolean                   | `false`                                       | `-i` / `--install_dependencies` | Install marketplace dependencies automatically                                                             |
 | `noCache`             | boolean                   | `false`                                       | `-n` / `--no_cache`             | Skip cached downloads                                                                                      |
-| `codePath`            | string                    | `$CODE_PATH`                                  | `--code_path`                   | Installed editor to test in instead of downloading VS Code. See [Testing in an Installed Editor](/vscode-extension-tester/guides/installed-editors/) |
-| `editor`              | string                    | `$CODE_EDITOR`                                | `--editor`                      | Id of an editor profile (`vscode`) to find in its default install location        |
+| `codePath`            | string                    | `$EXTESTER_CODE_PATH`                                | `--code_path`                   | Installed editor to test in instead of downloading VS Code. See [Testing in an Installed Editor](/vscode-extension-tester/guides/installed-editors/) |
+| `editor`              | string                    | `$EXTESTER_EDITOR`                              | `--editor`                      | Id of an editor profile (`vscode`) to find in its default install location        |
 
 #### `run` section
 
@@ -427,8 +427,8 @@ Controls test execution inside VS Code. Used by `run-tests` and `setup-and-run`.
 | `customPageObjects` | string                    | —                                             | `-p` / `--custom_page_objects` | Path to a JavaScript or TypeScript locator contribution file                                                                                                                                                                |
 | `locale`            | string                    | —                                             | `-L` / `--locale`              | Display language locale (e.g. `ru`, `zh-cn`). Requires the language pack extension to be installed. See [Locale Testing](/vscode-extension-tester/guides/locale-testing/)                                                                                     |
 | `hiddenWindow`      | boolean                   | `false`                                       | `--hidden_window`              | Experimental: launch VS Code (1.147+) with a window that is never shown or focused. See [Running With a Hidden Window](/vscode-extension-tester/guides/hidden-window/)                                                       |
-| `codePath`          | string                    | `$CODE_PATH`                                  | `--code_path`                  | Installed editor to test in instead of downloading VS Code. See [Testing in an Installed Editor](/vscode-extension-tester/guides/installed-editors/) |
-| `editor`            | string                    | `$CODE_EDITOR`                                | `--editor`                     | Id of an editor profile (`vscode`) to find in its default install location |
+| `codePath`          | string                    | `$EXTESTER_CODE_PATH`                                | `--code_path`                  | Installed editor to test in instead of downloading VS Code. See [Testing in an Installed Editor](/vscode-extension-tester/guides/installed-editors/) |
+| `editor`            | string                    | `$EXTESTER_EDITOR`                              | `--editor`                     | Id of an editor profile (`vscode`) to find in its default install location |
 
 #### `runner` section
 

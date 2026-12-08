@@ -30,6 +30,8 @@ export {
 	CODE_EDITOR_ENV,
 	createGenericProfile,
 	installedEditorOptions,
+	fromEnvironment,
+	selectEditorLayer,
 	resolveInstallation,
 	wantsInstalledEditor,
 } from './sources/installedSource';

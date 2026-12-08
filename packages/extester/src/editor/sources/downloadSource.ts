@@ -150,7 +150,11 @@ export class DownloadSource implements EditorSource {
 		return this.available;
 	}
 
-	async resolveVersion(requested: string): Promise<string> {
+	async resolveVersion(requested: string, offline = false): Promise<string> {
+		if (offline) {
+			// the editor on disk is the only version there is
+			return requested === 'latest' ? this.currentVersion() : requested;
+		}
 		const available = await this.availableVersions();
 		if (requested !== 'latest' && !available.includes(requested)) {
 			throw new Error(`Version ${requested} is not available in ${this.quality} stream`);

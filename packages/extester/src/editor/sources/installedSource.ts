@@ -22,9 +22,9 @@ import { createDefaultRegistry, EditorRegistry } from '../registry';
 import { EditorInstallation, EditorProfile, EditorSource, ProductJson, ReleaseQuality } from '../types';
 
 /** Environment variable with the path of an installed editor, the default of `--code_path` */
-export const CODE_PATH_ENV = 'CODE_PATH';
+export const CODE_PATH_ENV = 'EXTESTER_CODE_PATH';
 /** Environment variable with an editor profile id, the default of `--editor` */
-export const CODE_EDITOR_ENV = 'CODE_EDITOR';
+export const CODE_EDITOR_ENV = 'EXTESTER_EDITOR';
 
 /** Which installed editor to test in */
 export interface InstalledEditorOptions {
@@ -34,17 +34,31 @@ export interface InstalledEditorOptions {
 	editor?: string;
 }
 
-/** The options with the environment variables filling what is not set. Empty values count as not set. */
-export function installedEditorOptions(options: InstalledEditorOptions = {}, env: NodeJS.ProcessEnv = process.env): InstalledEditorOptions {
-	return {
-		codePath: firstSet(options.codePath, env[CODE_PATH_ENV]),
-		editor: firstSet(options.editor, env[CODE_EDITOR_ENV]),
-	};
+/**
+ * The installed editor of the first layer that names one: path and editor are one pair, so a
+ * layer that sets either replaces both of a later one. Pass the layers in order of precedence
+ * (CLI, then config sections); the environment variables come last. Empty values count as not
+ * set.
+ */
+export function installedEditorOptions(...layers: (InstalledEditorOptions | undefined)[]): InstalledEditorOptions {
+	return selectEditorLayer([...layers, fromEnvironment(process.env)]);
 }
 
-/** The first value that is set and not empty */
-function firstSet(...values: (string | undefined)[]): string | undefined {
-	return values.find((value) => !!value);
+/** The options the environment variables set */
+export function fromEnvironment(env: NodeJS.ProcessEnv): InstalledEditorOptions {
+	return { codePath: env[CODE_PATH_ENV], editor: env[CODE_EDITOR_ENV] };
+}
+
+/** The first layer that sets a path or an editor, with empty values dropped */
+export function selectEditorLayer(layers: (InstalledEditorOptions | undefined)[]): InstalledEditorOptions {
+	for (const layer of layers) {
+		const codePath = layer?.codePath || undefined;
+		const editor = layer?.editor || undefined;
+		if (codePath || editor) {
+			return { codePath, editor };
+		}
+	}
+	return { codePath: undefined, editor: undefined };
 }
 
 /** True when the options ask for an installed editor instead of a download */
@@ -163,7 +177,7 @@ export class InstalledSource implements EditorSource {
 		return [this.installation.baseVersion];
 	}
 
-	/** The installed editor is what it is: a requested version cannot change it, and gets a warning */
+	/** The installed editor is what it is, online or not: a requested version cannot change it, and gets a warning */
 	async resolveVersion(requested: string): Promise<string> {
 		const { baseVersion } = this.installation;
 		if (requested !== 'latest' && requested !== baseVersion && !this.warnedIgnoredVersion) {

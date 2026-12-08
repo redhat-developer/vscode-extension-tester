@@ -131,7 +131,7 @@ describe('CodeUtil.runTests EXTENSION_DEV_PATH wiring', () => {
 	function offlineCodeUtil(coverage: boolean): CodeUtil {
 		const util = new CodeUtil(dir, ReleaseQuality.Stable, undefined, coverage);
 		// offline runs read the installed version; there is no VS Code in the temp storage
-		(util as unknown as { getExistingCodeVersion: () => string }).getExistingCodeVersion = () => '1.0.0';
+		(util.getEditorSource() as unknown as { currentVersion: () => string }).currentVersion = () => '1.0.0';
 		return util;
 	}
 
@@ -209,7 +209,7 @@ describe('CodeUtil EXTENSIONS_FOLDER default (#2181)', () => {
 	function codeUtil(extensionsDir?: string): CodeUtil {
 		const util = new CodeUtil(dir, ReleaseQuality.Stable, extensionsDir);
 		// offline runs read the installed version; there is no VS Code in the temp storage
-		(util as unknown as { getExistingCodeVersion: () => string }).getExistingCodeVersion = () => '1.0.0';
+		(util.getEditorSource() as unknown as { currentVersion: () => string }).currentVersion = () => '1.0.0';
 		return util;
 	}
 

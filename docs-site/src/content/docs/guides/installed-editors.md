@@ -23,7 +23,9 @@ npx extest setup-and-run './out/ui-test/*.test.js' --editor vscode
 npx extest setup-and-run './out/ui-test/*.test.js' --code_path '/Applications/Visual Studio Code.app'
 ```
 
-You can also use the `CODE_PATH` and `CODE_EDITOR` environment variables, or the `codePath` and `editor` fields in the `setup` and `run` sections of [extester.config.json](/vscode-extension-tester/guides/test-setup/#config-file-reference). A CLI option wins over the config, and the config wins over an environment variable.
+You can also use the `codePath` and `editor` fields in the `setup` and `run` sections of [extester.config.json](/vscode-extension-tester/guides/test-setup/#config-file-reference), or the `EXTESTER_CODE_PATH` and `EXTESTER_EDITOR` environment variables. The CLI wins over the config, and the config wins over the environment. Path and editor go together: the first of these that names either one decides both, so `--editor vscode` searches the default locations even when the config or the environment sets a path.
+
+Set both in one place to describe the installation at a path with a given profile, for example `--code_path ./my-build --editor vscode`.
 
 To see which editor a run would use, run `extest resolve`. It shows the editor under `editor`:
 

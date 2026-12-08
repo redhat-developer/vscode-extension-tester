@@ -23,7 +23,7 @@ import { loadConfig } from './config';
 import type { IPackageOptions } from '@vscode/vsce';
 import type { ExTesterConfig } from './config';
 import { createDefaultRegistry } from './editor/registry';
-import type { InstalledEditorOptions } from './editor/sources/installedSource';
+import { selectEditorLayer, type InstalledEditorOptions } from './editor/sources/installedSource';
 import pjson from '../package.json';
 
 /** `--code_path`: test in an installed editor */
@@ -43,13 +43,11 @@ type EditorConfig = { codePath?: string; editor?: string };
 
 /**
  * The installed editor to test in: the CLI options first, then the config sections in the order
- * given. CodeUtil falls back to CODE_PATH and CODE_EDITOR. Exported for unit testing.
+ * given. The first of them that sets a path or an editor decides both. CodeUtil falls back to
+ * EXTESTER_CODE_PATH and EXTESTER_EDITOR. Exported for unit testing.
  */
 export function editorOptions(cmd: { code_path?: string; editor?: string }, ...sections: EditorConfig[]): InstalledEditorOptions {
-	return {
-		codePath: cmd.code_path ?? sections.find((section) => section.codePath)?.codePath,
-		editor: cmd.editor ?? sections.find((section) => section.editor)?.editor,
-	};
+	return selectEditorLayer([{ codePath: cmd.code_path, editor: cmd.editor }, ...sections]);
 }
 
 /**

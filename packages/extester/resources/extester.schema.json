@@ -42,12 +42,12 @@
         },
         "codePath": {
           "type": "string",
-          "description": "Path to an installed VS Code or editor built on it (macOS .app bundle, install folder, or its executable) to test in instead of downloading VS Code. Defaults to $CODE_PATH.",
+          "description": "Path to an installed VS Code or editor built on it (macOS .app bundle, install folder, or its executable) to test in instead of downloading VS Code. Defaults to $EXTESTER_CODE_PATH when nothing else names an editor.",
           "examples": ["/Applications/Visual Studio Code.app", "/usr/share/code"]
         },
         "editor": {
           "type": "string",
-          "description": "Id of the editor profile to find in its default install location when codePath is not set. Defaults to $CODE_EDITOR.",
+          "description": "Id of the editor profile: finds the editor in its default install location, or describes the one at codePath. Defaults to $EXTESTER_EDITOR when nothing else names an editor.",
           "examples": ["vscode"]
         },
         "extensionsDir": {
@@ -277,12 +277,12 @@
         },
         "codePath": {
           "type": "string",
-          "description": "Path to an installed VS Code or editor built on it (macOS .app bundle, install folder, or its executable) to test in instead of downloading VS Code. Defaults to $CODE_PATH.",
+          "description": "Path to an installed VS Code or editor built on it (macOS .app bundle, install folder, or its executable) to test in instead of downloading VS Code. Defaults to $EXTESTER_CODE_PATH when nothing else names an editor.",
           "examples": ["/Applications/Visual Studio Code.app", "/usr/share/code"]
         },
         "editor": {
           "type": "string",
-          "description": "Id of the editor profile to find in its default install location when codePath is not set. Defaults to $CODE_EDITOR.",
+          "description": "Id of the editor profile: finds the editor in its default install location, or describes the one at codePath. Defaults to $EXTESTER_EDITOR when nothing else names an editor.",
           "examples": ["vscode"]
         },
         "extensionsDir": {
