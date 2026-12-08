@@ -492,8 +492,10 @@ export class VSRunner {
 				this.customPageObjects,
 				this.locale,
 				this.seedFiles,
-				this.profile,
 			);
+			if (this.profile) {
+				browser.setEditorProfile(this.profile);
+			}
 			let coverage: Coverage | undefined;
 			let shortcut: CodeShortcut | undefined;
 
