@@ -28,6 +28,6 @@ export const VSCODE_PROFILE: EditorProfile = new BaseEditorProfile({
 	installLocations: {
 		darwin: ['/Applications/Visual Studio Code.app', '~/Applications/Visual Studio Code.app'],
 		linux: ['/usr/share/code', '/snap/code/current/usr/share/code'],
-		win32: ['%LOCALAPPDATA%\\Programs\\Microsoft VS Code', '%ProgramFiles%\\Microsoft VS Code'],
+		win32: [String.raw`%LOCALAPPDATA%\Programs\Microsoft VS Code`, String.raw`%ProgramFiles%\Microsoft VS Code`],
 	},
 });

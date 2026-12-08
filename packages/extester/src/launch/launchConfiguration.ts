@@ -85,13 +85,11 @@ export function launchArguments(input: LaunchInput): string[] {
 	if (input.extensionDevelopmentPath) {
 		args.push(`--extensionDevelopmentPath=${input.extensionDevelopmentPath}`);
 	}
-	args.push(...(input.hiddenWindowArgs ?? []));
-	// Open initial resources with the launch itself instead of a post-launch
+	// Initial resources open with the launch itself instead of a post-launch
 	// second-instance CLI call: when such a call lands while VS Code is still
 	// starting up, VS Code >= 1.123.0 corrupts webview resource streaming for
 	// the whole window (microsoft/vscode#330243, #2454).
-	args.push(...(input.resourceArgs ?? []));
-	args.push(...SKIP_FIRST_RUN_ARGS, ...input.profile.launchArgs(input.baseVersion));
+	args.push(...(input.hiddenWindowArgs ?? []), ...(input.resourceArgs ?? []), ...SKIP_FIRST_RUN_ARGS, ...input.profile.launchArgs(input.baseVersion));
 	return args;
 }
 

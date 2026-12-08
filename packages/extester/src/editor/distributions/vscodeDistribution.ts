@@ -15,9 +15,9 @@
  * limitations under the License.
  */
 
-import * as childProcess from 'child_process';
+import * as childProcess from 'node:child_process';
 import * as fs from 'fs-extra';
-import * as path from 'path';
+import * as path from 'node:path';
 import { Download } from '../../util/download';
 import { Unpack } from '../../util/unpack';
 import { EditorDistribution, ReleaseQuality, RuntimeComponent, VersionRequest } from '../types';

@@ -15,7 +15,7 @@
  * limitations under the License.
  */
 
-import * as childProcess from 'child_process';
+import * as childProcess from 'node:child_process';
 
 /** Paths the CLI needs, taken from an {@link EditorInstallation} or a layout not yet complete */
 export interface EditorCliTarget {

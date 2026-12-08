@@ -122,41 +122,49 @@ function readJson<T>(file: string): T | undefined {
 	}
 }
 
+/** The executable named by CFBundleExecutable in a macOS bundle's Info.plist */
+function bundleExecutableName(root: string): string | undefined {
+	const plist = path.join(root, 'Contents', 'Info.plist');
+	if (!isFile(plist)) {
+		return undefined;
+	}
+	return /<key>CFBundleExecutable<\/key>\s*<string>([^<]+)<\/string>/.exec(fs.readFileSync(plist, 'utf-8'))?.[1];
+}
+
+/** The only file in a folder, undefined when there are none or several */
+function onlyFile(dir: string): string | undefined {
+	if (!isDirectory(dir)) {
+		return undefined;
+	}
+	const files = fs.readdirSync(dir).filter((entry) => isFile(path.join(dir, entry)));
+	return files.length === 1 ? files[0] : undefined;
+}
+
+/** Executable candidates in a macOS app bundle, most specific first */
+function macExecutableCandidates(root: string, product: ProductJson): string[] {
+	const macOsDir = path.join(root, 'Contents', 'MacOS');
+	// an app bundle carries exactly one executable in Contents/MacOS, the last resort
+	const names = [bundleExecutableName(root), product.nameShort, product.nameLong, 'Electron', onlyFile(macOsDir)];
+	return names.filter((name): name is string => !!name).map((name) => path.join(macOsDir, name));
+}
+
+/** Executable candidates in a Linux or Windows installation folder, most specific first */
+function executableCandidates(root: string, product: ProductJson, platform: NodeJS.Platform, given?: string): string[] {
+	const windows = platform === 'win32';
+	const candidates: string[] = [];
+	if (given && path.dirname(given) === root && (!windows || given.toLowerCase().endsWith('.exe'))) {
+		candidates.push(given);
+	}
+	const names = windows ? [product.nameShort, product.nameLong, product.applicationName] : [product.applicationName];
+	for (const name of names.filter((value): value is string => !!value)) {
+		candidates.push(path.join(root, windows ? `${name}.exe` : name));
+	}
+	return candidates;
+}
+
 /** The Electron executable of an installation */
 function findExecutable(root: string, product: ProductJson, platform: NodeJS.Platform, given?: string): string | undefined {
-	const candidates: string[] = [];
-	if (platform === 'darwin') {
-		const macOsDir = path.join(root, 'Contents', 'MacOS');
-		const plist = path.join(root, 'Contents', 'Info.plist');
-		if (isFile(plist)) {
-			const match = /<key>CFBundleExecutable<\/key>\s*<string>([^<]+)<\/string>/.exec(fs.readFileSync(plist, 'utf-8'));
-			if (match) {
-				candidates.push(path.join(macOsDir, match[1]));
-			}
-		}
-		for (const name of [product.nameShort, product.nameLong, 'Electron']) {
-			if (name) {
-				candidates.push(path.join(macOsDir, name));
-			}
-		}
-		// an app bundle carries exactly one executable in Contents/MacOS
-		if (isDirectory(macOsDir)) {
-			const files = fs.readdirSync(macOsDir).filter((entry) => isFile(path.join(macOsDir, entry)));
-			if (files.length === 1) {
-				candidates.push(path.join(macOsDir, files[0]));
-			}
-		}
-	} else {
-		if (given && path.dirname(given) === root && (platform !== 'win32' || given.toLowerCase().endsWith('.exe'))) {
-			candidates.push(given);
-		}
-		const names = platform === 'win32' ? [product.nameShort, product.nameLong, product.applicationName] : [product.applicationName];
-		for (const name of names) {
-			if (name) {
-				candidates.push(path.join(root, platform === 'win32' ? `${name}.exe` : name));
-			}
-		}
-	}
+	const candidates = platform === 'darwin' ? macExecutableCandidates(root, product) : executableCandidates(root, product, platform, given);
 	return candidates.find(isFile);
 }
 
