@@ -53,7 +53,8 @@ while IFS= read -r file; do
 	packages/extester-runner/*) runner=true ;;
 	packages/locators/* | packages/extester/package.json | \
 		.github/workflows/main.yml | .github/workflows/template-suite.yaml | \
-		.github/scripts/classify-changes.sh | .github/scripts/run-test-groups.sh | .github/scripts/kill-leftover-processes.ps1)
+		.github/scripts/classify-changes.sh | .github/scripts/run-test-groups.sh | .github/scripts/kill-leftover-processes.ps1 | \
+		.github/scripts/set-display-resolution.ps1)
 		core=true
 		runner=true
 		full=true
