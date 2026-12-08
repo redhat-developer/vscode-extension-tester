@@ -125,14 +125,11 @@ export interface TestRunnerOptions {
  * @param options adapter options
  */
 export function createTestRunnerAdapter(name: TestRunnerName, options: TestRunnerOptions = {}): TestRunnerAdapter {
-	switch (name) {
-		case 'mocha': {
-			const { MochaAdapter } = loadAdapterModule(() => require('./mocha/mochaAdapter') as typeof import('./mocha/mochaAdapter'), 'mocha');
-			return new MochaAdapter(options);
-		}
-		default:
-			throw new Error(`Unknown test runner "${String(name)}"`);
+	if (name === 'mocha') {
+		const { MochaAdapter } = loadAdapterModule(() => require('./mocha/mochaAdapter') as typeof import('./mocha/mochaAdapter'), 'mocha');
+		return new MochaAdapter(options);
 	}
+	throw new Error(`Unknown test runner "${String(name)}"`);
 }
 
 /**
