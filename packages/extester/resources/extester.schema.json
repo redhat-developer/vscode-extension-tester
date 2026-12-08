@@ -40,6 +40,16 @@
           "description": "Folder used for all test resources (VS Code binary, ChromeDriver, logs). Defaults to $TEST_RESOURCES or $TMPDIR/test-resources.",
           "examples": ["./test-resources"]
         },
+        "codePath": {
+          "type": "string",
+          "description": "Path to an installed VS Code or editor built on it (macOS .app bundle, install folder, or its executable) to test in instead of downloading VS Code. Defaults to $EXTESTER_CODE_PATH when nothing else names an editor.",
+          "examples": ["/Applications/Visual Studio Code.app", "/usr/share/code"]
+        },
+        "editor": {
+          "type": "string",
+          "description": "Id of the editor profile: finds the editor in its default install location, or describes the one at codePath. Defaults to $EXTESTER_EDITOR when nothing else names an editor.",
+          "examples": ["vscode"]
+        },
         "extensionsDir": {
           "type": "string",
           "description": "VS Code extensions directory override.",
@@ -264,6 +274,16 @@
           "type": "string",
           "description": "Folder used for all test resources. Defaults to $TEST_RESOURCES or $TMPDIR/test-resources.",
           "examples": ["./test-resources"]
+        },
+        "codePath": {
+          "type": "string",
+          "description": "Path to an installed VS Code or editor built on it (macOS .app bundle, install folder, or its executable) to test in instead of downloading VS Code. Defaults to $EXTESTER_CODE_PATH when nothing else names an editor.",
+          "examples": ["/Applications/Visual Studio Code.app", "/usr/share/code"]
+        },
+        "editor": {
+          "type": "string",
+          "description": "Id of the editor profile: finds the editor in its default install location, or describes the one at codePath. Defaults to $EXTESTER_EDITOR when nothing else names an editor.",
+          "examples": ["vscode"]
         },
         "extensionsDir": {
           "type": "string",

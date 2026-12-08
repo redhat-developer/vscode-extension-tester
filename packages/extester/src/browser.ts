@@ -80,7 +80,7 @@ export class VSBrowser {
 	static readonly browserName = 'vscode';
 	private readonly storagePath: string;
 	/** The editor under test; decides its extra settings and launch arguments */
-	private readonly profile: EditorProfile = VSCODE_PROFILE;
+	private profile: EditorProfile = VSCODE_PROFILE;
 	private readonly extensionsFolder: string | undefined;
 	private readonly customSettings: object;
 	private _driver!: WebDriver;
@@ -137,6 +137,14 @@ export class VSBrowser {
 		this.hiddenWindow = isHiddenWindowRequested() && supportsHiddenWindow(this.codeVersion);
 
 		VSBrowser._instance = this;
+	}
+
+	/**
+	 * Set the profile of the editor under test, which adds its own settings and launch
+	 * arguments. Defaults to VS Code. Takes effect at the next {@link start}.
+	 */
+	setEditorProfile(profile: EditorProfile): void {
+		this.profile = profile;
 	}
 
 	/**

@@ -26,6 +26,9 @@ import pjson from '../package.json';
 import { globSync } from 'glob';
 import { expandTestFiles, withLocators } from './suite/runner';
 import { assertTypeScriptLoader } from './util/typescript';
+import { compareVersions } from 'compare-versions';
+import type { InstalledEditorOptions } from './editor/sources/installedSource';
+import type { EditorInstallation } from './editor/types';
 
 /** Returns true when the string contains at least one glob special character. */
 function isGlobPattern(p: string): boolean {
@@ -83,6 +86,7 @@ export * from './browser';
 export * from './suite/mochaHooks';
 export * from '@redhat-developer/page-objects';
 export type { ExTesterConfig, ExTesterSetupConfig, ExTesterRunConfig } from './config';
+export type { EditorInstallation, InstalledEditorOptions } from './editor';
 
 export interface SetupOptions {
 	/** version of VS Code to test against, defaults to latest */
@@ -125,6 +129,8 @@ export interface ResolvedSetup {
 	codeFolder: string;
 	/** Absolute path ChromeDriver is unpacked to */
 	chromeDriverFolder: string;
+	/** The installed editor tests run in, with `--code_path` or `--editor`; `codeFolder` is then its installation */
+	editor?: EditorInstallation;
 }
 
 /**
@@ -139,9 +145,17 @@ export class ExTester {
 		releaseType: ReleaseQuality = ReleaseQuality.Stable,
 		extensionsDir?: string,
 		coverage?: boolean,
+		editor?: InstalledEditorOptions,
 	) {
-		this.code = new CodeUtil(storageFolder, releaseType, extensionsDir, coverage);
+		this.code = new CodeUtil(storageFolder, releaseType, extensionsDir, coverage, editor);
 		this.chrome = new DriverUtil(storageFolder);
+		const installed = this.code.getEditorSource().installedEditor();
+		if (installed && compareVersions(installed.baseVersion, VSCODE_VERSION_MIN) < 0) {
+			console.warn(
+				'\x1b[33m%s\x1b[0m',
+				`WARNING: ${installed.displayName} is built on VS Code ${installed.baseVersion}, older than the oldest VS Code ExTester supports (${VSCODE_VERSION_MIN}). Page objects may not match its UI.`,
+			);
+		}
 	}
 
 	/**
@@ -162,6 +176,7 @@ export class ExTester {
 	 */
 	async resolveSetup(vscodeVersion?: string): Promise<ResolvedSetup> {
 		const requested = process.env.CODE_VERSION || vscodeVersion || null;
+		const installed = this.code.getEditorSource().installedEditor();
 		return {
 			extesterVersion: pjson.version,
 			requestedVersion: requested,
@@ -170,6 +185,7 @@ export class ExTester {
 			storage: this.code.getStorageFolder(),
 			codeFolder: this.code.getCodeFolder(),
 			chromeDriverFolder: this.chrome.getChromeDriverFolder(),
+			...(installed ? { editor: installed } : {}),
 		};
 	}
 

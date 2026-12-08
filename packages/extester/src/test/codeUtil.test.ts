@@ -131,7 +131,7 @@ describe('CodeUtil.runTests EXTENSION_DEV_PATH wiring', () => {
 	function offlineCodeUtil(coverage: boolean): CodeUtil {
 		const util = new CodeUtil(dir, ReleaseQuality.Stable, undefined, coverage);
 		// offline runs read the installed version; there is no VS Code in the temp storage
-		(util as unknown as { getExistingCodeVersion: () => string }).getExistingCodeVersion = () => '1.0.0';
+		(util.getEditorSource() as unknown as { currentVersion: () => string }).currentVersion = () => '1.0.0';
 		return util;
 	}
 
@@ -209,7 +209,7 @@ describe('CodeUtil EXTENSIONS_FOLDER default (#2181)', () => {
 	function codeUtil(extensionsDir?: string): CodeUtil {
 		const util = new CodeUtil(dir, ReleaseQuality.Stable, extensionsDir);
 		// offline runs read the installed version; there is no VS Code in the temp storage
-		(util as unknown as { getExistingCodeVersion: () => string }).getExistingCodeVersion = () => '1.0.0';
+		(util.getEditorSource() as unknown as { currentVersion: () => string }).currentVersion = () => '1.0.0';
 		return util;
 	}
 
@@ -908,7 +908,7 @@ describe('CodeUtil Chromium version discovery', function () {
 		getChromiumVersionFromBinary(): string | undefined;
 		getExistingCodeVersion(): string;
 		getExecutablePath(): string;
-		codeFolder: string;
+		getCodeFolder(): string;
 	};
 	const originalGetJSON = Download.getJSON;
 	const originalGetFile = Download.getFile;
@@ -949,7 +949,8 @@ describe('CodeUtil Chromium version discovery', function () {
 			throw new Error('network unreachable');
 		};
 		await fs.outputFile(
-			path.join(util.codeFolder, 'resources', 'app', 'ThirdPartyNotices.txt'),
+			// the app folder holds out/cli.js: resources/app, or Contents/Resources/app on macOS
+			path.join(path.dirname(path.dirname((util as unknown as CodeUtil).getEditorSource().cliPath())), 'ThirdPartyNotices.txt'),
 			'This project incorporates chromium version 123.0.6312.4 (https://chromium.googlesource.com)\n',
 		);
 
@@ -1031,13 +1032,6 @@ describe('resolveMacExecutable', () => {
 	it('picks Code - Insiders in a 1.131+ insider bundle', () => {
 		const app = bundle('Visual Studio Code - Insiders.app', ['Code - Insiders']);
 		assert.strictEqual(resolveMacExecutable(app, ReleaseQuality.Insider), path.join(app, 'Contents', 'MacOS', 'Code - Insiders'));
-	});
-
-	it('falls back to Electron in bundles older than 1.131 for both streams', () => {
-		const stable = bundle('Visual Studio Code.app', ['Electron']);
-		const insider = bundle('Visual Studio Code - Insiders.app', ['Electron']);
-		assert.strictEqual(resolveMacExecutable(stable, ReleaseQuality.Stable), path.join(stable, 'Contents', 'MacOS', 'Electron'));
-		assert.strictEqual(resolveMacExecutable(insider, ReleaseQuality.Insider), path.join(insider, 'Contents', 'MacOS', 'Electron'));
 	});
 
 	it('prefers the product name over a leftover Electron binary', () => {

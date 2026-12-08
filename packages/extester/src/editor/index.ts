@@ -22,3 +22,16 @@ export { VSCodeDistribution, vscodeDownloadPlatform, vscodeLinuxArch } from './d
 export { BaseEditorProfile, EditorProfileDefinition } from './profiles/baseProfile';
 export { VSCODE_PROFILE } from './profiles/vscode';
 export { EditorRegistry, createDefaultRegistry } from './registry';
+export { DownloadSource, resolveMacExecutable } from './sources/downloadSource';
+export {
+	InstalledSource,
+	InstalledEditorOptions,
+	CODE_PATH_ENV,
+	CODE_EDITOR_ENV,
+	createGenericProfile,
+	installedEditorOptions,
+	fromEnvironment,
+	selectEditorLayer,
+	resolveInstallation,
+	wantsInstalledEditor,
+} from './sources/installedSource';

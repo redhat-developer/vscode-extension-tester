@@ -22,9 +22,9 @@ import { ExtensionGallery, ProductJson } from './types';
 
 /*
  * Finds the files of an installation from its product.json. It is used for editors the user
- * installed; the VS Code that ExTester downloads is still found by CodeUtil's own lookup
- * (findExecutables), which stays authoritative for it until CodeUtil moves onto this module.
- * A layout fix belongs in both until then.
+ * installed; the VS Code that ExTester downloads is still found by DownloadSource's own lookup,
+ * which stays authoritative for it until DownloadSource moves onto this module. A layout fix
+ * belongs in both until then.
  */
 
 /** What an installation folder holds, before a profile and versions are attached */
@@ -144,7 +144,7 @@ function onlyFile(dir: string): string | undefined {
 function macExecutableCandidates(root: string, product: ProductJson): string[] {
 	const macOsDir = path.join(root, 'Contents', 'MacOS');
 	// an app bundle carries exactly one executable in Contents/MacOS, the last resort
-	const names = [bundleExecutableName(root), product.nameShort, product.nameLong, 'Electron', onlyFile(macOsDir)];
+	const names = [bundleExecutableName(root), product.nameShort, product.nameLong, onlyFile(macOsDir)];
 	return names.filter((name): name is string => !!name).map((name) => path.join(macOsDir, name));
 }
 
@@ -189,6 +189,19 @@ export function readInstallationLayout(root: string, platform: NodeJS.Platform =
 	};
 }
 
+/** The path itself or the closest folder above it whose name ends with `.app` */
+function nearestAppBundle(file: string): string | undefined {
+	let current = file;
+	while (!current.endsWith('.app')) {
+		const parent = path.dirname(current);
+		if (parent === current) {
+			return undefined;
+		}
+		current = parent;
+	}
+	return current;
+}
+
 /**
  * Find the installation root from a path inside it, such as the executable or the
  * `bin/<name>` launcher that `/usr/bin/<name>` links to. Undefined when the path does not
@@ -202,11 +215,20 @@ export function findInstallationLayout(start: string, platform: NodeJS.Platform 
 		// a path that does not exist holds no installation
 		return undefined;
 	}
+	// on macOS the installation is the nearest .app bundle above the path, e.g. for the
+	// `code` command, which links to <App>.app/Contents/Resources/app/bin/code
+	if (platform === 'darwin') {
+		const bundle = nearestAppBundle(given);
+		return bundle ? readInstallationLayout(bundle, platform, given) : undefined;
+	}
 	let current = given;
 	for (let i = 0; i < 5; i++) {
 		const layout = readInstallationLayout(current, platform, given);
 		if (layout) {
-			return layout;
+			// on Windows 1.109+ the app sits in <root>\<commit>: a path inside that folder finds
+			// resources\app there first, but the executable is one level up
+			const parent = layout.executablePath ? undefined : readInstallationLayout(path.dirname(current), platform, given);
+			return parent?.executablePath ? parent : layout;
 		}
 		const parent = path.dirname(current);
 		if (parent === current) {

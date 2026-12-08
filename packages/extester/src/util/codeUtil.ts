@@ -26,13 +26,16 @@ import { VSRunner } from '../suite/runner';
 import { logging } from 'selenium-webdriver';
 import { Download } from './download';
 import { DEFAULT_STORAGE_FOLDER } from '../extester';
-import { EditorDistribution, ReleaseQuality } from '../editor/types';
+import { EditorSource, ReleaseQuality } from '../editor/types';
 import { EditorCli } from '../editor/editorCli';
 import { parseChromiumVersionFromManifest, parseComponentVersionFromManifest, vscodeLinuxArch } from '../editor/distributions/vscodeDistribution';
 import { VSCODE_PROFILE } from '../editor/profiles/vscode';
+import { DownloadSource } from '../editor/sources/downloadSource';
+import { InstalledEditorOptions, InstalledSource, installedEditorOptions, wantsInstalledEditor } from '../editor/sources/installedSource';
 import { userDataDir } from '../launch/launchConfiguration';
 
 export { ReleaseQuality };
+export { resolveMacExecutable } from '../editor/sources/downloadSource';
 
 export interface CustomPageObjectsOptions {
 	/**
@@ -374,43 +377,11 @@ export const DEFAULT_RUN_OPTIONS = {
  * Handles the VS Code instance used for testing.
  * Includes downloading, unpacking, launching, and version checks.
  */
-/**
- * Resolve the VS Code executable inside a macOS app bundle.
- *
- * VS Code 1.131+ names the binary after the product (`Code` for stable,
- * `Code - Insiders` for the insider stream); builds before that ship it as
- * `Electron`. Returns undefined while the bundle does not exist yet.
- * Exported for unit tests; the class resolves lazily through it after download.
- */
-export function resolveMacExecutable(codeFolder: string, type: ReleaseQuality): string | undefined {
-	const macOsDir = path.join(codeFolder, 'Contents', 'MacOS');
-	const candidates = type === ReleaseQuality.Insider ? ['Code - Insiders', 'Electron'] : ['Code', 'Electron'];
-	for (const name of candidates) {
-		const candidate = path.join(macOsDir, name);
-		if (fs.existsSync(candidate)) {
-			return candidate;
-		}
-	}
-	// Unknown name (a future rename): an app bundle carries exactly one executable in Contents/MacOS.
-	if (fs.existsSync(macOsDir)) {
-		const files = fs.readdirSync(macOsDir).filter((entry) => fs.statSync(path.join(macOsDir, entry)).isFile());
-		if (files.length === 1) {
-			return path.join(macOsDir, files[0]);
-		}
-	}
-	return undefined;
-}
-
 export class CodeUtil {
-	private readonly codeFolder: string;
 	private readonly downloadFolder: string;
 	private readonly releaseType: ReleaseQuality;
-	private readonly distribution: EditorDistribution;
-	private executablePath!: string;
-	private macExecutableResolved = false;
-	private cliPath!: string;
-	private cliPathResolved = false;
-	private availableVersions: string[];
+	/** Provides the editor: downloaded VS Code, or an installed editor */
+	private readonly source: EditorSource;
 	private readonly extensionsFolder: string | undefined;
 	private readonly coverage: boolean | undefined;
 	private cachedCodeVersion: string | undefined;
@@ -419,30 +390,47 @@ export class CodeUtil {
 	 * Create an instance of code handler
 	 * @param folder Path to folder where all the artifacts will be stored.
 	 * @param extensionsFolder Path to use as extensions directory by VS Code.
-	 * Defaults to the `EXTENSIONS_FOLDER` environment variable when not given.
+	 * Defaults to the `EXTENSIONS_FOLDER` environment variable when not given, and to a folder in
+	 * the storage folder for an installed editor.
+	 * @param editor An installed editor to test in instead of downloading VS Code. Defaults to the
+	 * `EXTESTER_CODE_PATH` and `EXTESTER_EDITOR` environment variables.
 	 */
-	constructor(folder: string = DEFAULT_STORAGE_FOLDER, type: ReleaseQuality = ReleaseQuality.Stable, extensionsFolder?: string, coverage?: boolean) {
-		this.availableVersions = [];
-		const distribution = VSCODE_PROFILE.distribution;
-		if (!distribution) {
-			throw new Error(`${VSCODE_PROFILE.displayName} has no download distribution`);
-		}
-		this.distribution = distribution;
+	constructor(
+		folder: string = DEFAULT_STORAGE_FOLDER,
+		type: ReleaseQuality = ReleaseQuality.Stable,
+		extensionsFolder?: string,
+		coverage?: boolean,
+		editor?: InstalledEditorOptions,
+	) {
 		this.downloadFolder = path.resolve(folder);
-		const extensionsDir = extensionsFolder ?? process.env.EXTENSIONS_FOLDER;
+		const editorOptions = installedEditorOptions(editor);
+		this.source = wantsInstalledEditor(editorOptions)
+			? InstalledSource.resolve(editorOptions, { storage: this.downloadFolder })
+			: new DownloadSource(VSCODE_PROFILE, this.downloadFolder, type, { versions: async () => await this.getVSCodeVersions() });
+		// an installed editor has one release stream, its own
+		this.releaseType = this.source.quality;
+		// the default stream is stable, so only an insider request can be told apart from the default
+		if (type === ReleaseQuality.Insider && this.source.quality !== ReleaseQuality.Insider) {
+			console.warn('\x1b[33m%s\x1b[0m', `WARNING: Release type ${type} is ignored: tests run in ${this.source.describe()}`);
+		}
+		// an empty value counts as not set, so an installed editor never falls back to its own extensions
+		const extensionsDir = [extensionsFolder, process.env.EXTENSIONS_FOLDER, this.source.defaultExtensionsDir(this.downloadFolder)].find((dir) => !!dir);
 		this.extensionsFolder = extensionsDir ? path.resolve(extensionsDir) : undefined;
 		this.coverage = coverage;
-		this.releaseType = type;
+	}
 
-		this.codeFolder = this.distribution.installFolder(this.downloadFolder, type);
-		this.findExecutables();
+	/**
+	 * The source of the editor tests run in
+	 */
+	getEditorSource(): EditorSource {
+		return this.source;
 	}
 
 	/**
 	 * Get all versions for the given release stream
 	 */
 	async getVSCodeVersions(): Promise<string[]> {
-		return await this.distribution.versions(this.releaseType);
+		return await this.source.versions();
 	}
 
 	/**
@@ -451,8 +439,7 @@ export class CodeUtil {
 	 * @throws when the version is not available in this release stream
 	 */
 	async resolveVersion(version: string): Promise<string> {
-		await this.checkCodeVersion(version);
-		return version === 'latest' ? this.availableVersions[0] : version;
+		return await this.source.resolveVersion(version);
 	}
 
 	/**
@@ -476,22 +463,8 @@ export class CodeUtil {
 	 * @param noCache whether to skip using cached version
 	 */
 	async downloadVSCode(version: string = 'latest', noCache: boolean = false): Promise<void> {
-		await this.checkCodeVersion(version);
-		const literalVersion = version === 'latest' ? this.availableVersions[0] : version;
-		if (this.releaseType === ReleaseQuality.Stable && literalVersion !== this.availableVersions[0]) {
-			console.log(
-				'\x1b[33m%s\x1b[0m',
-				`\n\nWARNING: You are using the outdated VS Code version '${literalVersion}'. The latest stable version is '${this.availableVersions[0]}'.\n\n`,
-			);
-		}
-
-		console.log(`Downloading VS Code: ${literalVersion} / ${this.releaseType}`);
-		if (!fs.existsSync(this.getExecutablePath()) || this.getExistingCodeVersion() !== literalVersion || noCache) {
-			this.cachedCodeVersion = undefined;
-			await this.distribution.download({ requested: version, resolved: literalVersion, quality: this.releaseType }, this.downloadFolder, noCache);
-		} else {
-			console.log('VS Code exists in local cache, skipping download');
-		}
+		this.cachedCodeVersion = undefined;
+		await this.source.prepare(version, noCache);
 	}
 
 	/**
@@ -521,11 +494,7 @@ export class CodeUtil {
 	}
 
 	private getCliPath(): string {
-		if (process.platform === 'win32' && !this.cliPathResolved) {
-			this.cliPathResolved = true;
-			this.cliPath = this.findWindowsCliPath();
-		}
-		return this.cliPath;
+		return this.source.cliPath();
 	}
 
 	/** The test instance's CLI, built on the paths as they are now (the macOS binary resolves after download) */
@@ -617,13 +586,8 @@ export class CodeUtil {
 	 * @return The exit code of the mocha process
 	 */
 	async runTests(testFilesPattern: string[], runOptions: RunOptions = DEFAULT_RUN_OPTIONS): Promise<number> {
-		if (!runOptions.offline) {
-			await this.checkCodeVersion(runOptions.vscodeVersion ?? DEFAULT_RUN_OPTIONS.vscodeVersion);
-		} else {
-			this.availableVersions = [this.getExistingCodeVersion()];
-		}
-		const literalVersion =
-			runOptions.vscodeVersion === undefined || runOptions.vscodeVersion === 'latest' ? this.availableVersions[0] : runOptions.vscodeVersion;
+		const requested = runOptions.vscodeVersion ?? DEFAULT_RUN_OPTIONS.vscodeVersion;
+		const literalVersion = await this.source.resolveVersion(requested, !!runOptions.offline);
 
 		// Save the original environment so we can restore it after the test run
 		const savedEnv = { ...process.env };
@@ -636,6 +600,8 @@ export class CodeUtil {
 		} else {
 			delete process.env.EXTENSIONS_FOLDER;
 		}
+		// VSBrowser creates its own CodeUtil (e.g. to open resources), which must pick the same editor
+		Object.assign(process.env, this.source.runEnvironment());
 		applyExtensionDevPath(this.coverage, process.cwd());
 		if (runOptions.hiddenWindow) {
 			process.env[HIDDEN_WINDOW_ENV] = 'true';
@@ -650,6 +616,7 @@ export class CodeUtil {
 			runOptions.cleanup,
 			runOptions.locale,
 			{ keybindings: runOptions.keybindings, snippets: runOptions.snippets },
+			this.source.profile,
 		);
 		try {
 			return await runner.runTests(testFilesPattern, this, runOptions.resources, runOptions.logLevel);
@@ -672,8 +639,7 @@ export class CodeUtil {
 	 * @param quality release stream, default stable
 	 */
 	async getChromiumVersion(codeVersion: string = 'latest'): Promise<string> {
-		await this.checkCodeVersion(codeVersion);
-		const literalVersion = codeVersion === 'latest' ? this.availableVersions[0] : codeVersion;
+		const literalVersion = await this.source.resolveVersion(codeVersion);
 
 		// Prefer asking the installed binary itself: in ELECTRON_RUN_AS_NODE mode
 		// process.versions.chrome carries the exact bundled Chromium version, which
@@ -693,7 +659,7 @@ export class CodeUtil {
 			return version;
 		} catch {
 			let version = '';
-			if (await fs.pathExists(this.codeFolder)) {
+			if (await fs.pathExists(this.getCodeFolder())) {
 				version = this.getChromiumVersionOffline();
 			}
 			if (version === '') {
@@ -710,8 +676,7 @@ export class CodeUtil {
 	 * @param codeVersion version of VS Code, default latest
 	 */
 	async getElectronVersion(codeVersion: string = 'latest'): Promise<string> {
-		await this.checkCodeVersion(codeVersion);
-		const literalVersion = codeVersion === 'latest' ? this.availableVersions[0] : codeVersion;
+		const literalVersion = await this.source.resolveVersion(codeVersion);
 
 		const localElectron = this.getVersionFromMatchingInstall(literalVersion, () => this.getRuntimeVersionFromBinary('electron'));
 		if (localElectron) {
@@ -750,11 +715,7 @@ export class CodeUtil {
 	 * release branch of a given version.
 	 */
 	private async componentVersionFromManifest(component: 'chromium' | 'electron', codeVersion: string, literalVersion: string): Promise<string | undefined> {
-		return await this.distribution.componentVersion?.(
-			component,
-			{ requested: codeVersion, resolved: literalVersion, quality: this.releaseType },
-			this.downloadFolder,
-		);
+		return await this.source.componentVersion(component, { requested: codeVersion, resolved: literalVersion, quality: this.releaseType });
 	}
 
 	/**
@@ -804,15 +765,29 @@ export class CodeUtil {
 			console.log('ERROR: Cannot find a local copy of VS Code in offline mode, exiting.');
 			throw err;
 		}
-		return this.getChromiumVersionOffline();
+		// the binary knows its Chromium version exactly; editors need not ship ThirdPartyNotices.txt
+		const version = this.getChromiumVersionFromBinary() || this.getChromiumVersionOffline();
+		if (!version) {
+			throw new Error(`Unable to determine the Chromium version of ${this.source.describe()} offline`);
+		}
+		return version;
 	}
 
 	/**
-	 * Attempt to get chromium version from a downloaded copy of vs code
+	 * Read the Chromium version from the editor's ThirdPartyNotices.txt, without network.
+	 * Returns an empty string when the file is missing or names no version.
 	 */
 	getChromiumVersionOffline(): string {
-		const manifestPath = path.join(this.codeFolder, 'resources', 'app', 'ThirdPartyNotices.txt');
-		const text = fs.readFileSync(manifestPath).toString();
+		// the app folder holds out/cli.js: Contents/Resources/app on macOS, a commit folder on Windows 1.109+
+		const appFolder = path.dirname(path.dirname(this.getCliPath()));
+		const manifestPath = path.join(appFolder, 'ThirdPartyNotices.txt');
+		let text: string;
+		try {
+			text = fs.readFileSync(manifestPath).toString();
+		} catch {
+			// not every editor ships the file; callers report that no version was found
+			return '';
+		}
 		const matches = new RegExp(/chromium\sversion\s(.*)\s\(/).exec(text);
 		if (matches?.[1]) {
 			return matches[1];
@@ -824,7 +799,7 @@ export class CodeUtil {
 	 * Get the root folder of VS Code instance
 	 */
 	getCodeFolder(): string {
-		return this.codeFolder;
+		return this.source.root;
 	}
 
 	/**
@@ -835,25 +810,13 @@ export class CodeUtil {
 	}
 
 	/**
-	 * Check if given version is available in the given stream
-	 */
-	private async checkCodeVersion(vscodeVersion: string): Promise<void> {
-		if (this.availableVersions.length < 1) {
-			this.availableVersions = await this.getVSCodeVersions();
-		}
-		if (vscodeVersion !== 'latest' && !this.availableVersions.includes(vscodeVersion)) {
-			throw new Error(`Version ${vscodeVersion} is not available in ${this.releaseType} stream`);
-		}
-	}
-
-	/**
 	 * Check what VS Code version is present in the testing folder
 	 */
 	private getExistingCodeVersion(): string {
 		if (this.cachedCodeVersion) {
 			return this.cachedCodeVersion;
 		}
-		this.cachedCodeVersion = this.cli().version();
+		this.cachedCodeVersion = this.source.currentVersion();
 		return this.cachedCodeVersion;
 	}
 
@@ -867,80 +830,10 @@ export class CodeUtil {
 	}
 
 	/**
-	 * Get the executable path, resolving the macOS binary name lazily after download.
-	 * VS Code 1.131+ renamed Contents/MacOS/Electron to the product name
-	 * (Contents/MacOS/Code, or Contents/MacOS/Code - Insiders for the insider stream).
-	 * On other platforms the path is fixed at construction time.
-	 * Resolution is deferred until the bundle actually exists on disk
-	 * (i.e. after VS Code has been downloaded and unpacked).
+	 * Get the executable path. On macOS it is known only once VS Code is downloaded.
 	 */
 	private getExecutablePath(): string {
-		if (process.platform === 'darwin' && !this.macExecutableResolved) {
-			const resolved = resolveMacExecutable(this.codeFolder, this.releaseType);
-			if (resolved) {
-				this.executablePath = resolved;
-				this.macExecutableResolved = true;
-			}
-			// not downloaded yet — leave executablePath as-is and retry next call
-		}
-		return this.executablePath;
-	}
-
-	/**
-	 * Setup paths specific to used OS.
-	 *
-	 * This lookup is the authoritative one for the VS Code that ExTester downloads, until
-	 * CodeUtil reads its installation with readInstallationLayout (editor/installation.ts),
-	 * which finds installed editors. Until then a layout fix belongs in both; the
-	 * 'executable discovery parity' tests check that they agree on VS Code's layouts.
-	 */
-	private findExecutables(): void {
-		this.cliPath = path.join(this.codeFolder, 'resources', 'app', 'out', 'cli.js');
-		switch (process.platform) {
-			case 'darwin':
-				// Resolved lazily in getExecutablePath() after download — see resolveMacExecutable()
-				this.executablePath = path.join(this.codeFolder, 'Contents', 'MacOS', 'Electron');
-				this.cliPath = path.join(this.codeFolder, 'Contents', 'Resources', 'app', 'out', 'cli.js');
-				break;
-			case 'win32':
-				this.executablePath = path.join(this.codeFolder, 'Code.exe');
-				if (this.releaseType === ReleaseQuality.Insider) {
-					this.executablePath = path.join(this.codeFolder, 'Code - Insiders.exe');
-				}
-				// CLI path resolved lazily in getCliPath() after download (1.109+ uses random subfolder)
-				break;
-			case 'linux':
-				this.executablePath = path.join(this.codeFolder, 'code');
-				if (this.releaseType === ReleaseQuality.Insider) {
-					this.executablePath = path.join(this.codeFolder, 'code-insiders');
-				}
-				break;
-		}
-	}
-
-	/**
-	 * Resolve CLI path on Windows. Since VS Code 1.109 the resources folder may live under
-	 * a randomly named parent folder (commit-hash based). Prefer legacy path, then search.
-	 */
-	private findWindowsCliPath(): string {
-		const legacyPath = path.join(this.codeFolder, 'resources', 'app', 'out', 'cli.js');
-		if (fs.existsSync(legacyPath)) {
-			return legacyPath;
-		}
-		try {
-			const entries = fs.readdirSync(this.codeFolder, { withFileTypes: true });
-			for (const entry of entries) {
-				if (entry.isDirectory()) {
-					const candidate = path.join(this.codeFolder, entry.name, 'resources', 'app', 'out', 'cli.js');
-					if (fs.existsSync(candidate)) {
-						return candidate;
-					}
-				}
-			}
-		} catch {
-			// fallback to legacy path even if missing, caller will get a clear error
-		}
-		return legacyPath;
+		return this.source.executablePath();
 	}
 
 	/**

@@ -249,7 +249,7 @@ describe('executable discovery parity', () => {
 		});
 	}
 
-	it('finds the same macOS executable in a bundle from before 1.131 (Electron)', () => {
+	it('finds the same macOS executable when the bundle holds a single binary of another name', () => {
 		const root = path.join(dir, 'Visual Studio Code.app');
 		fs.outputJSONSync(path.join(root, 'Contents', 'Resources', 'app', 'product.json'), { nameShort: 'Code' });
 		fs.outputFileSync(path.join(root, 'Contents', 'MacOS', 'Electron'), '');
