@@ -50,6 +50,12 @@
           "description": "Id of the editor profile: finds the editor in its default install location, or describes the one at codePath. Defaults to $EXTESTER_EDITOR when nothing else names an editor.",
           "examples": ["vscode"]
         },
+        "codeBaseVersion": {
+          "type": "string",
+          "pattern": "^\\d+\\.\\d+\\.\\d+$",
+          "description": "VS Code version the installed editor is built on, for editors whose product.json does not name it. Wins over what the editor says. Goes with codePath or editor of the same section.",
+          "examples": ["1.126.0"]
+        },
         "extensionsDir": {
           "type": "string",
           "description": "VS Code extensions directory override.",
@@ -284,6 +290,12 @@
           "type": "string",
           "description": "Id of the editor profile: finds the editor in its default install location, or describes the one at codePath. Defaults to $EXTESTER_EDITOR when nothing else names an editor.",
           "examples": ["vscode"]
+        },
+        "codeBaseVersion": {
+          "type": "string",
+          "pattern": "^\\d+\\.\\d+\\.\\d+$",
+          "description": "VS Code version the installed editor is built on, for editors whose product.json does not name it. Wins over what the editor says. Goes with codePath or editor of the same section.",
+          "examples": ["1.126.0"]
         },
         "extensionsDir": {
           "type": "string",

@@ -45,6 +45,8 @@ export interface ExTesterSetupConfig {
 	codePath?: string;
 	/** Editor profile id (`vscode`): find the editor in its default install location, or describe the one at `codePath` with this profile. Defaults to `$EXTESTER_EDITOR` when neither `codePath` nor `editor` is set anywhere else. */
 	editor?: string;
+	/** VS Code version (`x.y.z`) the installed editor is built on, for editors whose product.json does not name it. Wins over what the editor says. Goes with the `codePath` or `editor` of the same section, or `$EXTESTER_CODE_BASE_VERSION` with the environment variables. */
+	codeBaseVersion?: string;
 }
 
 /**
@@ -90,6 +92,8 @@ export interface ExTesterRunConfig {
 	codePath?: string;
 	/** Editor profile id (`vscode`): find the editor in its default install location, or describe the one at `codePath` with this profile. Defaults to `$EXTESTER_EDITOR` when neither `codePath` nor `editor` is set anywhere else. */
 	editor?: string;
+	/** VS Code version (`x.y.z`) the installed editor is built on, for editors whose product.json does not name it. Wins over what the editor says. Goes with the `codePath` or `editor` of the same section, or `$EXTESTER_CODE_BASE_VERSION` with the environment variables. */
+	codeBaseVersion?: string;
 }
 
 /**
