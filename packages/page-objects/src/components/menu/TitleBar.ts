@@ -56,29 +56,35 @@ export class TitleBar extends Menu {
 	 * @returns Promise resolving to array of TitleBarItem objects
 	 */
 	async getItems(): Promise<TitleBarItem[]> {
-		const items: TitleBarItem[] = [];
 		const elements = await this.findElements(TitleBar.locators.TitleBar.itemElement);
 		const overflowButton = await this.getOverflowButton();
+		const items = await Promise.all(elements.map((element) => this.toItem(element, overflowButton)));
+		return items.filter((item): item is TitleBarItem => item !== undefined);
+	}
 
-		for (const element of elements) {
-			try {
-				if (overflowButton && (await WebElement.equals(element, overflowButton))) {
-					continue;
-				}
-				const label = (await element.getAttribute(TitleBar.locators.TitleBar.itemLabel))!;
-				if (await element.isDisplayed()) {
-					items.push(await new TitleBarItem(label, this).wait());
-				} else if (overflowButton) {
-					items.push(new TitleBarItem(label, this, true));
-				}
-			} catch (e: any) {
-				if (e.name === 'StaleElementReferenceError') {
-					continue;
-				}
-				throw e;
+	/**
+	 * Create the item for a menu bar button
+	 * @param element the menu bar button
+	 * @param overflowButton the visible "More" (...) button, undefined when every menu fits
+	 * @returns the item, or undefined for the "More" button itself, for a hidden menu when nothing
+	 * overflows and for a button that went stale
+	 */
+	private async toItem(element: WebElement, overflowButton: WebElement | undefined): Promise<TitleBarItem | undefined> {
+		try {
+			if (overflowButton && (await WebElement.equals(element, overflowButton))) {
+				return undefined;
 			}
+			const label = (await element.getAttribute(TitleBar.locators.TitleBar.itemLabel))!;
+			if (await element.isDisplayed()) {
+				return await new TitleBarItem(label, this).wait();
+			}
+			return overflowButton ? new TitleBarItem(label, this, true) : undefined;
+		} catch (e: any) {
+			if (e.name === 'StaleElementReferenceError') {
+				return undefined;
+			}
+			throw e;
 		}
-		return items;
 	}
 
 	/**
