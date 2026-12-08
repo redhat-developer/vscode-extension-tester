@@ -100,6 +100,12 @@ jobs:
       - name: 🔧 Install - Test Project
         run: npm install --workspace=extester-test
 
+      - name: 🖥️ Set display resolution to 1920x1080 (windows)
+        # Hosted Windows runners start at 1024x768 (see the script).
+        if: ${{ runner.os == 'Windows' }}
+        shell: pwsh
+        run: ./.github/scripts/set-display-resolution.ps1
+
       - name: 🔍 Run Tests
         # Runs the groups one after another, each with its own time limit,
         # ChromeDriver log and cleanup (see the script).
