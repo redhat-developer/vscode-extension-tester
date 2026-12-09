@@ -267,7 +267,7 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 }
 
 /** Fields of a `setup` or `run` section that describe one installed editor together */
-const EDITOR_KEYS = ['codePath', 'editor', 'codeBaseVersion'];
+const EDITOR_KEYS = new Set(['codePath', 'editor', 'codeBaseVersion']);
 
 /**
  * Deep-merges two configs, except that the installed editor of a `setup` or `run` section is one
@@ -280,7 +280,7 @@ function mergeConfigFiles(base: Record<string, unknown>, override: Record<string
 		const baseSection = base[section];
 		const overrideSection = override[section];
 		if (isPlainObject(baseSection) && isPlainObject(overrideSection) && (overrideSection.codePath || overrideSection.editor)) {
-			trimmed[section] = Object.fromEntries(Object.entries(baseSection).filter(([key]) => !EDITOR_KEYS.includes(key)));
+			trimmed[section] = Object.fromEntries(Object.entries(baseSection).filter(([key]) => !EDITOR_KEYS.has(key)));
 		}
 	}
 	return mergeConfigs(trimmed, override);
