@@ -42,9 +42,10 @@ export interface InstalledEditorOptions {
 }
 
 /**
- * The installed editor of the first layer that names one: path, editor and base version describe
- * one editor, so a layer that sets a path or an editor replaces all three of a later one. A base
- * version alone names no editor. Pass the layers in order of precedence
+ * The installed editor of the first layer that names one: path and editor are one pair, so a
+ * layer that sets either replaces both of a later one. A base version applies to that editor when
+ * it comes from the same layer or one before it (e.g. `--code_base_version` with an editor from
+ * the config); a later layer's base version describes another editor and is dropped. Pass the layers in order of precedence
  * (CLI, then config sections); the environment variables come last. Empty values count as not
  * set.
  */
@@ -57,29 +58,38 @@ export function fromEnvironment(env: NodeJS.ProcessEnv): InstalledEditorOptions 
 	return { codePath: env[CODE_PATH_ENV], editor: env[CODE_EDITOR_ENV], baseVersion: env[CODE_BASE_VERSION_ENV] };
 }
 
-/** The first layer that sets a path or an editor, with empty values dropped */
+/**
+ * The first layer that sets a path or an editor, with empty values dropped, and the first base
+ * version up to that layer. With no editor named, the first base version is kept, so that a
+ * later selection (CodeUtil adds the environment) applies it.
+ */
 export function selectEditorLayer(layers: (InstalledEditorOptions | undefined)[]): InstalledEditorOptions {
+	let baseVersion: string | undefined;
 	for (const layer of layers) {
+		baseVersion = baseVersion || layer?.baseVersion || undefined;
 		const codePath = layer?.codePath || undefined;
 		const editor = layer?.editor || undefined;
 		if (codePath || editor) {
-			return { codePath, editor, baseVersion: layer?.baseVersion || undefined };
+			return { codePath, editor, baseVersion };
 		}
 	}
-	return { codePath: undefined, editor: undefined, baseVersion: undefined };
+	return { codePath: undefined, editor: undefined, baseVersion };
 }
 
 /**
  * A base version given by the user, checked
  * @throws when it is not a VS Code release version
  */
-export function parseBaseVersionOption(version: string | undefined): string | undefined {
-	const trimmed = version?.trim();
-	if (!trimmed) {
+export function parseBaseVersionOption(version: unknown): string | undefined {
+	if (version === undefined || version === null || version === '') {
 		return undefined;
 	}
-	if (!/^\d+\.\d+\.\d+$/.test(trimmed)) {
-		throw new Error(`Invalid VS Code base version '${version}': expected a release version such as 1.126.0`);
+	const trimmed = typeof version === 'string' ? version.trim() : undefined;
+	if (trimmed === '') {
+		return undefined;
+	}
+	if (!trimmed || !/^\d+\.\d+\.\d+$/.test(trimmed)) {
+		throw new Error(`Invalid VS Code base version ${JSON.stringify(version)}: expected a release version string such as "1.126.0"`);
 	}
 	return trimmed;
 }
@@ -147,7 +157,7 @@ export function resolveInstallation(
 	const baseVersion = parseBaseVersionOption(options.baseVersion) ?? profile.baseVersion(product, layout.packageVersion);
 	if (!baseVersion) {
 		throw new Error(
-			`Cannot tell which VS Code version ${displayName} at ${layout.root} is built on: its product.json and package.json name none. Set it with --code_base_version.`,
+			`Cannot tell which VS Code version ${displayName} at ${layout.root} is built on: its product.json and package.json name none. Set it with --code_base_version, codeBaseVersion in the config, or EXTESTER_CODE_BASE_VERSION.`,
 		);
 	}
 	return {

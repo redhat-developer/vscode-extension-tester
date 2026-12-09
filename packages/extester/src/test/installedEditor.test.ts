@@ -169,7 +169,7 @@ describe('Installed editors (#2744)', () => {
 			fakeLinuxInstall(root, { applicationName: 'bare', nameLong: 'Bare' });
 			assert.throws(
 				() => resolveInstallation({ codePath: root }, undefined, 'linux'),
-				/Cannot tell which VS Code version Bare .* Set it with --code_base_version/,
+				/Cannot tell which VS Code version Bare .* Set it with --code_base_version, codeBaseVersion in the config, or EXTESTER_CODE_BASE_VERSION/,
 			);
 			assert.strictEqual(resolveInstallation({ codePath: root, baseVersion: '1.126.0' }, undefined, 'linux').installation.editorVersion, '1.126.0');
 		});
@@ -177,7 +177,7 @@ describe('Installed editors (#2744)', () => {
 		it('rejects a base version that is not a release version', () => {
 			const root = path.join(tmp, 'code');
 			fakeLinuxInstall(root, VSCODE_PRODUCT, '1.149.0');
-			assert.throws(() => resolveInstallation({ codePath: root, baseVersion: '1.149' }, undefined, 'linux'), /Invalid VS Code base version '1\.149'/);
+			assert.throws(() => resolveInstallation({ codePath: root, baseVersion: '1.149' }, undefined, 'linux'), /Invalid VS Code base version "1\.149"/);
 		});
 
 		it('takes the profile named with --editor over the one it detects', () => {
@@ -321,12 +321,18 @@ describe('Installed editors (#2744)', () => {
 			assert.deepStrictEqual(selectEditorLayer([{}, {}]), { codePath: undefined, editor: undefined, baseVersion: undefined });
 		});
 
-		it('takes the base version from the layer that names the editor', () => {
+		it('applies a base version from the editor layer or one before it', () => {
 			assert.deepStrictEqual(selectEditorLayer([{ baseVersion: '1.120.0' }, { codePath: '/config', baseVersion: '1.126.0' }]), {
 				codePath: '/config',
 				editor: undefined,
-				baseVersion: '1.126.0',
+				baseVersion: '1.120.0',
 			});
+			assert.deepStrictEqual(selectEditorLayer([{ codePath: '/cli' }, { codePath: '/config', baseVersion: '1.126.0' }]), {
+				codePath: '/cli',
+				editor: undefined,
+				baseVersion: undefined,
+			});
+			assert.deepStrictEqual(selectEditorLayer([{ baseVersion: '1.120.0' }, {}]), { codePath: undefined, editor: undefined, baseVersion: '1.120.0' });
 			assert.deepStrictEqual(
 				selectEditorLayer([
 					{ codePath: '/cli', baseVersion: '' },
@@ -342,10 +348,14 @@ describe('Installed editors (#2744)', () => {
 
 		it('checks a base version given by the user', () => {
 			assert.strictEqual(parseBaseVersionOption(undefined), undefined);
+			assert.throws(() => parseBaseVersionOption(1.126), /Invalid VS Code base version 1\.126: expected a release version string such as "1\.126\.0"/);
 			assert.strictEqual(parseBaseVersionOption(' '), undefined);
 			assert.strictEqual(parseBaseVersionOption(' 1.126.0 '), '1.126.0');
 			for (const invalid of ['1.126', 'v1.126.0', '1.126.0-insider', 'latest']) {
-				assert.throws(() => parseBaseVersionOption(invalid), /Invalid VS Code base version '.*': expected a release version such as 1\.126\.0/);
+				assert.throws(
+					() => parseBaseVersionOption(invalid),
+					/Invalid VS Code base version ".*": expected a release version string such as "1\.126\.0"/,
+				);
 			}
 		});
 
@@ -358,6 +368,21 @@ describe('Installed editors (#2744)', () => {
 				process.env.EXTESTER_CODE_BASE_VERSION = '1.126.0';
 				assert.deepStrictEqual(installedEditorOptions({ editor: 'vscode' }), { codePath: undefined, editor: 'vscode', baseVersion: undefined });
 				assert.deepStrictEqual(installedEditorOptions(undefined, {}), { codePath: '/env', editor: undefined, baseVersion: '1.126.0' });
+			});
+
+			it('applies --code_base_version to an editor named by the environment', () => {
+				process.env.EXTESTER_CODE_PATH = '/env';
+				process.env.EXTESTER_CODE_BASE_VERSION = '1.120.0';
+				const fromCli = editorOptions({ code_base_version: '1.126.0' }, {}, {});
+				assert.deepStrictEqual(installedEditorOptions(fromCli), { codePath: '/env', editor: undefined, baseVersion: '1.126.0' });
+			});
+
+			it('applies --code_base_version to an editor named by the config', () => {
+				assert.deepStrictEqual(editorOptions({ code_base_version: '1.126.0' }, { codePath: '/setup' }), {
+					codePath: '/setup',
+					editor: undefined,
+					baseVersion: '1.126.0',
+				});
 			});
 		});
 
@@ -582,6 +607,20 @@ describe('Installed editors (#2744)', () => {
 			}
 			assert.strictEqual(warnings.length, 1);
 			assert.match(warnings[0], /Release type insider is ignored: tests run in Visual Studio Code 1\.149\.0 at /);
+		});
+
+		it('warns that a base version is ignored when no installed editor is named', () => {
+			const warnings: string[] = [];
+			const originalWarn = console.warn;
+			console.warn = (_format: string, message: string) => warnings.push(message);
+			try {
+				new CodeUtil(path.join(tmp, 'storage'), ReleaseQuality.Stable, undefined, undefined, { baseVersion: '1.126.0' });
+			} finally {
+				console.warn = originalWarn;
+			}
+			assert.deepStrictEqual(warnings, [
+				'WARNING: VS Code base version 1.126.0 is ignored: it applies to an installed editor, and none is named (--code_path or --editor)',
+			]);
 		});
 
 		it('says clearly that no Chromium version is found offline', () => {

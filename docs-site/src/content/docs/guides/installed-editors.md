@@ -66,6 +66,8 @@ ExTester takes the VS Code version an editor is built on from `vscodeVersion` in
 npx extest setup-and-run './out/ui-test/*.test.js' --code_path /opt/my-editor --code_base_version 1.126.0
 ```
 
-It must be a release version such as `1.126.0`, and it wins over what the editor says. In [extester.config.json](/vscode-extension-tester/guides/test-setup/#config-file-reference) the field is `codeBaseVersion`, and the environment variable is `EXTESTER_CODE_BASE_VERSION`. The version belongs to the editor it describes, so it is read from the same place as `--code_path` or `--editor`: a `codeBaseVersion` in the config is ignored when the CLI names the editor, and `EXTESTER_CODE_BASE_VERSION` is used only with `EXTESTER_CODE_PATH` or `EXTESTER_EDITOR`.
+It must be a release version such as `1.126.0`, and it wins over what the editor says. In [extester.config.json](/vscode-extension-tester/guides/test-setup/#config-file-reference) the field is `codeBaseVersion`, and the environment variable is `EXTESTER_CODE_BASE_VERSION`.
 
-ChromeDriver is still matched to the Chromium in the editor's binary, so a wrong base version does not break the driver. It changes which locators and default settings ExTester uses.
+The version belongs to the editor it describes. `--code_base_version` applies to the editor wherever it is named: on the CLI, in the config or in the environment. A `codeBaseVersion` in the config applies to the editor of its section, or to one named only by the environment, and is dropped when the CLI names another editor. In an `extends` chain, a file that names another editor (`codePath` or `editor`) drops the base file's `codeBaseVersion` too. `EXTESTER_CODE_BASE_VERSION` applies only to an editor named by `EXTESTER_CODE_PATH` or `EXTESTER_EDITOR`. A base version with no installed editor named at all is ignored with a warning.
+
+The base version picks the locators and default settings ExTester uses. ChromeDriver is matched to the Chromium in the editor's binary when ExTester can read it. Otherwise it is matched to the Chromium of the VS Code release the base version names, so a wrong base version can then pick the wrong ChromeDriver.

@@ -404,6 +404,12 @@ export class CodeUtil {
 	) {
 		this.downloadFolder = path.resolve(folder);
 		const editorOptions = installedEditorOptions(editor);
+		if (!wantsInstalledEditor(editorOptions) && editorOptions.baseVersion) {
+			console.warn(
+				'\x1b[33m%s\x1b[0m',
+				`WARNING: VS Code base version ${editorOptions.baseVersion} is ignored: it applies to an installed editor, and none is named (--code_path or --editor)`,
+			);
+		}
 		this.source = wantsInstalledEditor(editorOptions)
 			? InstalledSource.resolve(editorOptions, { storage: this.downloadFolder })
 			: new DownloadSource(VSCODE_PROFILE, this.downloadFolder, type, { versions: async () => await this.getVSCodeVersions() });

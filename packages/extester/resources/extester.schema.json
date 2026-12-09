@@ -53,7 +53,7 @@
         "codeBaseVersion": {
           "type": "string",
           "pattern": "^\\d+\\.\\d+\\.\\d+$",
-          "description": "VS Code version the installed editor is built on, for editors whose product.json does not name it. Wins over what the editor says. Goes with codePath or editor of the same section.",
+          "description": "VS Code version the installed editor is built on, for editors whose product.json does not name it. Wins over what the editor says. Applies to the editor of this section (or one named only by the environment), not to another editor named on the CLI or by an extends override.",
           "examples": ["1.126.0"]
         },
         "extensionsDir": {
@@ -294,7 +294,7 @@
         "codeBaseVersion": {
           "type": "string",
           "pattern": "^\\d+\\.\\d+\\.\\d+$",
-          "description": "VS Code version the installed editor is built on, for editors whose product.json does not name it. Wins over what the editor says. Goes with codePath or editor of the same section.",
+          "description": "VS Code version the installed editor is built on, for editors whose product.json does not name it. Wins over what the editor says. Applies to the editor of this section (or one named only by the environment), not to another editor named on the CLI or by an extends override.",
           "examples": ["1.126.0"]
         },
         "extensionsDir": {
