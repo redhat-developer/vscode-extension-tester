@@ -45,6 +45,8 @@ export interface ExTesterSetupConfig {
 	codePath?: string;
 	/** Editor profile id (`vscode`): find the editor in its default install location, or describe the one at `codePath` with this profile. Defaults to `$EXTESTER_EDITOR` when neither `codePath` nor `editor` is set anywhere else. */
 	editor?: string;
+	/** VS Code version (`x.y.z`) the installed editor is built on, for editors whose product.json does not name it. Wins over what the editor says. Applies to the editor of this section, or to one named only by the environment; an `extends` override that names another editor drops it. Defaults to `$EXTESTER_CODE_BASE_VERSION` with the environment's editor. */
+	codeBaseVersion?: string;
 }
 
 /**
@@ -90,6 +92,8 @@ export interface ExTesterRunConfig {
 	codePath?: string;
 	/** Editor profile id (`vscode`): find the editor in its default install location, or describe the one at `codePath` with this profile. Defaults to `$EXTESTER_EDITOR` when neither `codePath` nor `editor` is set anywhere else. */
 	editor?: string;
+	/** VS Code version (`x.y.z`) the installed editor is built on, for editors whose product.json does not name it. Wins over what the editor says. Applies to the editor of this section, or to one named only by the environment; an `extends` override that names another editor drops it. Defaults to `$EXTESTER_CODE_BASE_VERSION` with the environment's editor. */
+	codeBaseVersion?: string;
 }
 
 /**
@@ -262,6 +266,26 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 	return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
+/** Fields of a `setup` or `run` section that describe one installed editor together */
+const EDITOR_KEYS = new Set(['codePath', 'editor', 'codeBaseVersion']);
+
+/**
+ * Deep-merges two configs, except that the installed editor of a `setup` or `run` section is one
+ * group: an override that names an editor (`codePath` or `editor`) replaces the base's whole
+ * group, so the base's `codeBaseVersion` never applies to another editor.
+ */
+function mergeConfigFiles(base: Record<string, unknown>, override: Record<string, unknown>): Record<string, unknown> {
+	const trimmed: Record<string, unknown> = { ...base };
+	for (const section of ['setup', 'run']) {
+		const baseSection = base[section];
+		const overrideSection = override[section];
+		if (isPlainObject(baseSection) && isPlainObject(overrideSection) && (overrideSection.codePath || overrideSection.editor)) {
+			trimmed[section] = Object.fromEntries(Object.entries(baseSection).filter(([key]) => !EDITOR_KEYS.has(key)));
+		}
+	}
+	return mergeConfigs(trimmed, override);
+}
+
 /**
  * Deep-merges `override` into `base` and returns a new object.
  * Plain objects merge recursively; arrays and scalars in `override` replace the base value whole.
@@ -366,9 +390,9 @@ function loadConfigWithExtends(canonicalPath: string, visited: string[]): ExTest
 	for (const spec of specifiers) {
 		// Earlier bases are merged first, so later entries override earlier ones.
 		const base = loadConfigWithExtends(safeExtendsPath(spec, dir), chain);
-		merged = mergeConfigs(merged, base as Record<string, unknown>);
+		merged = mergeConfigFiles(merged, base as Record<string, unknown>);
 	}
-	return mergeConfigs(merged, self as Record<string, unknown>) as ExTesterConfig;
+	return mergeConfigFiles(merged, self as Record<string, unknown>) as ExTesterConfig;
 }
 
 /**

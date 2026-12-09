@@ -39,17 +39,28 @@ function editorOption(): Option {
 	return new Option('--editor <id>', `Test in an installed editor found in its default install location (${createDefaultRegistry().ids().join(', ')})`);
 }
 
-type EditorConfig = { codePath?: string; editor?: string };
+/** `--code_base_version`: the VS Code version an installed editor is built on */
+function codeBaseVersionOption(): Option {
+	return new Option(
+		'--code_base_version <version>',
+		'VS Code version the installed editor is built on (e.g. 1.126.0), for editors whose product.json does not name it',
+	);
+}
+
+type EditorConfig = { codePath?: string; editor?: string; codeBaseVersion?: string };
 
 /**
  * The installed editor to test in: the CLI options first, then the config sections in the order
- * given. The first of them that sets a path or an editor decides both. Every command reads both
+ * given. The first of them that sets a path or an editor decides both, and the base version. Every command reads both
  * sections, its own first, because the editor decides where setup installs extensions and what a
  * run launches: they must agree. CodeUtil falls back to
- * EXTESTER_CODE_PATH and EXTESTER_EDITOR. Exported for unit testing.
+ * EXTESTER_CODE_PATH, EXTESTER_EDITOR and EXTESTER_CODE_BASE_VERSION. Exported for unit testing.
  */
-export function editorOptions(cmd: { code_path?: string; editor?: string }, ...sections: EditorConfig[]): InstalledEditorOptions {
-	return selectEditorLayer([{ codePath: cmd.code_path, editor: cmd.editor }, ...sections]);
+export function editorOptions(cmd: { code_path?: string; editor?: string; code_base_version?: string }, ...sections: EditorConfig[]): InstalledEditorOptions {
+	return selectEditorLayer([
+		{ codePath: cmd.code_path, editor: cmd.editor, baseVersion: cmd.code_base_version },
+		...sections.map((section) => ({ codePath: section.codePath, editor: section.editor, baseVersion: section.codeBaseVersion })),
+	]);
 }
 
 /**
@@ -94,6 +105,7 @@ program
 	.option('--config <path>', 'Path to extester.config.json configuration file')
 	.addOption(codePathOption())
 	.addOption(editorOption())
+	.addOption(codeBaseVersionOption())
 	.action(
 		withErrors(async (cmd) => {
 			const cfg = await loadConfig(cmd.config);
@@ -122,6 +134,7 @@ program
 	.option('--config <path>', 'Path to extester.config.json configuration file')
 	.addOption(codePathOption())
 	.addOption(editorOption())
+	.addOption(codeBaseVersionOption())
 	.action(
 		withErrors(async (cmd) => {
 			const cfg = await loadConfig(cmd.config);
@@ -149,6 +162,7 @@ program
 	.option('--config <path>', 'Path to extester.config.json configuration file')
 	.addOption(codePathOption())
 	.addOption(editorOption())
+	.addOption(codeBaseVersionOption())
 	.action(
 		withErrors(async (cmd) => {
 			const cfg = await loadConfig(cmd.config);
@@ -179,6 +193,7 @@ program
 	.option('--config <path>', 'Path to extester.config.json configuration file')
 	.addOption(codePathOption())
 	.addOption(editorOption())
+	.addOption(codeBaseVersionOption())
 	.action(
 		withErrors(async (id, ids, cmd) => {
 			const cfg = await loadConfig(cmd.config);
@@ -213,6 +228,7 @@ program
 	.option('--config <path>', 'Path to extester.config.json configuration file')
 	.addOption(codePathOption())
 	.addOption(editorOption())
+	.addOption(codeBaseVersionOption())
 	.action(
 		withErrors(async (cmd) => {
 			const cfg = await loadConfig(cmd.config);
@@ -260,6 +276,7 @@ program
 	.option('--config <path>', 'Path to extester.config.json configuration file')
 	.addOption(codePathOption())
 	.addOption(editorOption())
+	.addOption(codeBaseVersionOption())
 	.option(
 		'-L, --locale <locale>',
 		'Set the display language locale for VS Code (e.g. ru, zh-cn, fr). Requires the matching language pack extension to be installed.',
@@ -303,6 +320,7 @@ program
 	.option('--config <path>', 'Path to extester.config.json configuration file')
 	.addOption(codePathOption())
 	.addOption(editorOption())
+	.addOption(codeBaseVersionOption())
 	.option(
 		'--default_version <version>',
 		'Version of stable VS Code to use when neither --code_version, CODE_VERSION nor the config sets one, instead of `latest`. Insider always defaults to `latest`.',
@@ -347,6 +365,7 @@ program
 	.option('--config <path>', 'Path to extester.config.json configuration file')
 	.addOption(codePathOption())
 	.addOption(editorOption())
+	.addOption(codeBaseVersionOption())
 	.option(
 		'-L, --locale <locale>',
 		'Set the display language locale for VS Code (e.g. ru, zh-cn, fr). Requires the matching language pack extension to be installed.',

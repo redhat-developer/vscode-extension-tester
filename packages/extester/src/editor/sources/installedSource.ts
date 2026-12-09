@@ -25,6 +25,8 @@ import { EditorInstallation, EditorProfile, EditorSource, ProductJson, ReleaseQu
 export const CODE_PATH_ENV = 'EXTESTER_CODE_PATH';
 /** Environment variable with an editor profile id, the default of `--editor` */
 export const CODE_EDITOR_ENV = 'EXTESTER_EDITOR';
+/** Environment variable with the VS Code version an installed editor is built on, the default of `--code_base_version` */
+export const CODE_BASE_VERSION_ENV = 'EXTESTER_CODE_BASE_VERSION';
 
 /** Which installed editor to test in */
 export interface InstalledEditorOptions {
@@ -32,11 +34,18 @@ export interface InstalledEditorOptions {
 	codePath?: string;
 	/** Profile id; finds the editor in the profile's default install locations when `codePath` is not set */
 	editor?: string;
+	/**
+	 * The VS Code version (`x.y.z`) the editor is built on. Wins over what its product.json and
+	 * package.json say, for editors that record no VS Code version or only their own.
+	 */
+	baseVersion?: string;
 }
 
 /**
  * The installed editor of the first layer that names one: path and editor are one pair, so a
- * layer that sets either replaces both of a later one. Pass the layers in order of precedence
+ * layer that sets either replaces both of a later one. A base version applies to that editor when
+ * it comes from the same layer or one before it (e.g. `--code_base_version` with an editor from
+ * the config); a later layer's base version describes another editor and is dropped. Pass the layers in order of precedence
  * (CLI, then config sections); the environment variables come last. Empty values count as not
  * set.
  */
@@ -46,19 +55,43 @@ export function installedEditorOptions(...layers: (InstalledEditorOptions | unde
 
 /** The options the environment variables set */
 export function fromEnvironment(env: NodeJS.ProcessEnv): InstalledEditorOptions {
-	return { codePath: env[CODE_PATH_ENV], editor: env[CODE_EDITOR_ENV] };
+	return { codePath: env[CODE_PATH_ENV], editor: env[CODE_EDITOR_ENV], baseVersion: env[CODE_BASE_VERSION_ENV] };
 }
 
-/** The first layer that sets a path or an editor, with empty values dropped */
+/**
+ * The first layer that sets a path or an editor, with empty values dropped, and the first base
+ * version up to that layer. With no editor named, the first base version is kept, so that a
+ * later selection (CodeUtil adds the environment) applies it.
+ */
 export function selectEditorLayer(layers: (InstalledEditorOptions | undefined)[]): InstalledEditorOptions {
+	let baseVersion: string | undefined;
 	for (const layer of layers) {
+		baseVersion = baseVersion || layer?.baseVersion || undefined;
 		const codePath = layer?.codePath || undefined;
 		const editor = layer?.editor || undefined;
 		if (codePath || editor) {
-			return { codePath, editor };
+			return { codePath, editor, baseVersion };
 		}
 	}
-	return { codePath: undefined, editor: undefined };
+	return { codePath: undefined, editor: undefined, baseVersion };
+}
+
+/**
+ * A base version given by the user, checked
+ * @throws when it is not a VS Code release version
+ */
+export function parseBaseVersionOption(version: unknown): string | undefined {
+	if (version === undefined || version === null || version === '') {
+		return undefined;
+	}
+	const trimmed = typeof version === 'string' ? version.trim() : undefined;
+	if (trimmed === '') {
+		return undefined;
+	}
+	if (!trimmed || !/^\d+\.\d+\.\d+$/.test(trimmed)) {
+		throw new Error(`Invalid VS Code base version ${JSON.stringify(version)}: expected a release version string such as "1.126.0"`);
+	}
+	return trimmed;
 }
 
 /** True when the options ask for an installed editor instead of a download */
@@ -121,9 +154,11 @@ export function resolveInstallation(
 	if (!layout.executablePath) {
 		throw new Error(`No executable of ${displayName} found in ${layout.root}`);
 	}
-	const baseVersion = profile.baseVersion(product, layout.packageVersion);
+	const baseVersion = parseBaseVersionOption(options.baseVersion) ?? profile.baseVersion(product, layout.packageVersion);
 	if (!baseVersion) {
-		throw new Error(`Cannot tell which VS Code version ${displayName} at ${layout.root} is built on: its product.json and package.json name none`);
+		throw new Error(
+			`Cannot tell which VS Code version ${displayName} at ${layout.root} is built on: its product.json and package.json name none. Set it with --code_base_version, codeBaseVersion in the config, or EXTESTER_CODE_BASE_VERSION.`,
+		);
 	}
 	return {
 		profile,
@@ -229,6 +264,7 @@ export class InstalledSource implements EditorSource {
 		return {
 			[CODE_PATH_ENV]: this.installation.root,
 			[CODE_EDITOR_ENV]: this.profile.id === 'generic' ? '' : this.profile.id,
+			[CODE_BASE_VERSION_ENV]: this.installation.baseVersion,
 		};
 	}
 

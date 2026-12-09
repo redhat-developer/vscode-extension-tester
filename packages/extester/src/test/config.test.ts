@@ -341,6 +341,31 @@ describe('loadConfig', () => {
 			}
 		});
 
+		it('takes the installed editor of a section as one group', async () => {
+			const { dir, file } = makeTmpConfig(JSON.stringify({ extends: './base.json', setup: { codePath: '/opt/vscode' }, run: { logLevel: 'Debug' } }));
+			writeExtraConfig(
+				dir,
+				'base.json',
+				JSON.stringify({
+					setup: { codePath: '/opt/fork', editor: 'fork', codeBaseVersion: '1.120.0', noCache: true },
+					run: { codePath: '/opt/fork', codeBaseVersion: '1.120.0' },
+				}),
+			);
+			try {
+				const cfg = await loadConfig(file);
+				// the child names another editor: the base's base version and editor id do not describe it
+				assert.strictEqual(cfg.setup?.codePath, '/opt/vscode');
+				assert.strictEqual(cfg.setup?.editor, undefined);
+				assert.strictEqual(cfg.setup?.codeBaseVersion, undefined);
+				assert.strictEqual(cfg.setup?.noCache, true);
+				// a section that names no editor keeps the base's
+				assert.strictEqual(cfg.run?.codePath, '/opt/fork');
+				assert.strictEqual(cfg.run?.codeBaseVersion, '1.120.0');
+			} finally {
+				fs.rmSync(dir, { recursive: true });
+			}
+		});
+
 		it('deep-merges nested objects from base and extending file', async () => {
 			const { dir, file } = makeTmpConfig(JSON.stringify({ extends: './base.json', setup: { packageOptions: { preRelease: true } } }));
 			writeExtraConfig(dir, 'base.json', JSON.stringify({ setup: { packageOptions: { useYarn: true } } }));

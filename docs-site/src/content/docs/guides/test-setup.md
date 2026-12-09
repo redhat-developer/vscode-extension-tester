@@ -42,7 +42,7 @@ To run TypeScript tests without compiling them first, see [TypeScript Tests](/vs
   ```
 
 - `CODE_TYPE` - release stream to use when `-t`/`--type` is not passed; `insider` selects the insider stream, anything else selects stable.
-- `EXTESTER_CODE_PATH` - path of an installed VS Code or editor built on it to test in instead of downloading VS Code, the same as `--code_path`. `EXTESTER_EDITOR` finds an editor in its default install location, the same as `--editor`. Both are used only when neither the CLI nor the config names an editor. See [Testing in an Installed Editor](/vscode-extension-tester/guides/installed-editors/).
+- `EXTESTER_CODE_PATH` - path of an installed VS Code or editor built on it to test in instead of downloading VS Code, the same as `--code_path`. `EXTESTER_EDITOR` finds an editor in its default install location, the same as `--editor`. `EXTESTER_CODE_BASE_VERSION` sets the VS Code version the editor is built on, the same as `--code_base_version`. They are used only when neither the CLI nor the config names an editor. See [Testing in an Installed Editor](/vscode-extension-tester/guides/installed-editors/).
 - `EXTESTER_HIDDEN_WINDOW` - (experimental) `true` launches VS Code (1.147+) with a window that is never shown or focused, the same as `--hidden_window`. See [Running With a Hidden Window](/vscode-extension-tester/guides/hidden-window/).
 - `MOCHA_GREP` / `MOCHA_INVERT` - override Mocha's `grep`/`invert` for the run without touching the mocharc file (`MOCHA_INVERT` applies only for the exact string `"true"`).
 
@@ -67,6 +67,7 @@ Options:
   --config <path>               # Path to extester.config.json configuration file
   --code_path <path>            # Test in an installed editor instead of downloading VS Code. See the Testing in an Installed Editor guide.
   --editor <id>                 # Test in an installed editor found in its default install location (vscode)
+  --code_base_version <version> # VS Code version the installed editor is built on, for editors whose product.json does not name it
   -h, --help                    # output usage information
 ```
 
@@ -87,6 +88,7 @@ Options:
   --config <path>               # Path to extester.config.json configuration file
   --code_path <path>            # Test in an installed editor instead of downloading VS Code. See the Testing in an Installed Editor guide.
   --editor <id>                 # Test in an installed editor found in its default install location (vscode)
+  --code_base_version <version> # VS Code version the installed editor is built on, for editors whose product.json does not name it
   -h, --help                    # display help for command
 ```
 
@@ -109,6 +111,7 @@ Options:
   --config <path>                              # Path to extester.config.json configuration file
   --code_path <path>                           # Test in an installed editor instead of downloading VS Code. See the Testing in an Installed Editor guide.
   --editor <id>                                # Test in an installed editor found in its default install location (vscode)
+  --code_base_version <version>                # VS Code version the installed editor is built on, for editors whose product.json does not name it
   -h, --help                                   # display help for command
 
 ```
@@ -130,6 +133,7 @@ Options:
   --config <path>                              # Path to extester.config.json configuration file
   --code_path <path>                           # Test in an installed editor instead of downloading VS Code. See the Testing in an Installed Editor guide.
   --editor <id>                                # Test in an installed editor found in its default install location (vscode)
+  --code_base_version <version>                # VS Code version the installed editor is built on, for editors whose product.json does not name it
   -h, --help                                   # display help for command
 ```
 
@@ -154,6 +158,7 @@ Options:
   --config <path>                              # Path to extester.config.json configuration file
   --code_path <path>                           # Test in an installed editor instead of downloading VS Code. See the Testing in an Installed Editor guide.
   --editor <id>                                # Test in an installed editor found in its default install location (vscode)
+  --code_base_version <version>                # VS Code version the installed editor is built on, for editors whose product.json does not name it
   -h, --help                                   # display help for command
 ```
 
@@ -186,6 +191,7 @@ Options:
   --config <path>                              # Path to extester.config.json configuration file
   --code_path <path>                           # Test in an installed editor instead of downloading VS Code. See the Testing in an Installed Editor guide.
   --editor <id>                                # Test in an installed editor found in its default install location (vscode)
+  --code_base_version <version>                # VS Code version the installed editor is built on, for editors whose product.json does not name it
   -h, --help                                   # display help for command
 ```
 
@@ -221,6 +227,7 @@ Options:
   --config <path>                              # Path to extester.config.json configuration file
   --code_path <path>                           # Test in an installed editor instead of downloading VS Code. See the Testing in an Installed Editor guide.
   --editor <id>                                # Test in an installed editor found in its default install location (vscode)
+  --code_base_version <version>                # VS Code version the installed editor is built on, for editors whose product.json does not name it
   -h, --help                                   # display help for command
 ```
 
@@ -238,6 +245,7 @@ Options:
   --config <path>                # Path to extester.config.json configuration file
   --code_path <path>             # Test in an installed editor instead of downloading VS Code. See the Testing in an Installed Editor guide.
   --editor <id>                  # Test in an installed editor found in its default install location (vscode)
+  --code_base_version <version>  # VS Code version the installed editor is built on, for editors whose product.json does not name it
   --default_version <version>    # Stable version to use when neither --code_version, CODE_VERSION nor the config sets one, instead of `latest`
   -h, --help                     # display help for command
 ```
@@ -403,6 +411,7 @@ Controls VS Code + ChromeDriver download and extension installation. Used by `ge
 | `noCache`             | boolean                   | `false`                                       | `-n` / `--no_cache`             | Skip cached downloads                                                                                      |
 | `codePath`            | string                    | `$EXTESTER_CODE_PATH`                                | `--code_path`                   | Installed editor to test in instead of downloading VS Code. See [Testing in an Installed Editor](/vscode-extension-tester/guides/installed-editors/) |
 | `editor`              | string                    | `$EXTESTER_EDITOR`                              | `--editor`                      | Id of an editor profile (`vscode`) to find in its default install location        |
+| `codeBaseVersion`   | string                    | `$EXTESTER_CODE_BASE_VERSION`                   | `--code_base_version`          | VS Code version (`x.y.z`) the installed editor is built on, for editors whose `product.json` does not name it |
 
 #### `run` section
 
@@ -429,6 +438,7 @@ Controls test execution inside VS Code. Used by `run-tests` and `setup-and-run`.
 | `hiddenWindow`      | boolean                   | `false`                                       | `--hidden_window`              | Experimental: launch VS Code (1.147+) with a window that is never shown or focused. See [Running With a Hidden Window](/vscode-extension-tester/guides/hidden-window/)                                                       |
 | `codePath`          | string                    | `$EXTESTER_CODE_PATH`                                | `--code_path`                  | Installed editor to test in instead of downloading VS Code. See [Testing in an Installed Editor](/vscode-extension-tester/guides/installed-editors/) |
 | `editor`            | string                    | `$EXTESTER_EDITOR`                              | `--editor`                     | Id of an editor profile (`vscode`) to find in its default install location |
+| `codeBaseVersion`   | string                    | `$EXTESTER_CODE_BASE_VERSION`                   | `--code_base_version`          | VS Code version (`x.y.z`) the installed editor is built on, for editors whose `product.json` does not name it |
 
 #### `runner` section
 

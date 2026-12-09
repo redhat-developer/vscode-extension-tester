@@ -28,10 +28,12 @@ export {
 	InstalledEditorOptions,
 	CODE_PATH_ENV,
 	CODE_EDITOR_ENV,
+	CODE_BASE_VERSION_ENV,
 	createGenericProfile,
 	installedEditorOptions,
 	fromEnvironment,
 	selectEditorLayer,
+	parseBaseVersionOption,
 	resolveInstallation,
 	wantsInstalledEditor,
 } from './sources/installedSource';
