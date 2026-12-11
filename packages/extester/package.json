@@ -77,7 +77,7 @@
     "jsonc-parser": "^3.2.0",
     "sanitize-filename": "^1.6.5",
     "selenium-webdriver": "^4.54.0",
-    "tar": "^8.1.4",
+    "tar": "^8.1.5",
     "unzipper": "^0.12.5"
   },
   "peerDependencies": {
