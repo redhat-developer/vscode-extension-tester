@@ -532,6 +532,7 @@ export interface Locators {
 		quickPickPosition: (index: number) => By;
 		quickPickLabel: By;
 		quickPickDescription: By;
+		quickPickDetail: By;
 		quickPickSelectAll: By;
 		quickPickIsSelected: string;
 		titleBar: By;

@@ -133,6 +133,8 @@ const pick = picks[0];
 const label = await pick.getLabel();
 // get the item's description if present
 const description = await pick.getDescription();
+// get the item's detail (second line) if present, or undefined
+const detail = await pick.getDetail();
 // find if the item is currently selected (highlighted)
 const selected = await pick.isSelected();
 // get index

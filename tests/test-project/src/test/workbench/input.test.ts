@@ -87,9 +87,9 @@ describe('QuickOpenBox', () => {
 	});
 
 	it('findQuickPick works when item exists', async function () {
-		this.timeout(150000);
-		await input.setText('>');
-		const pick = await input.findQuickPick('Workspaces: Add Folder to Workspace...');
+		this.timeout(8000);
+		await input.setText('>hello world');
+		const pick = await input.findQuickPick('Hello World');
 		expect(pick).not.undefined;
 	});
 
@@ -139,6 +139,24 @@ describe('QuickPickItem', () => {
 		const pick = (await inputbox.getQuickPicks())[0];
 		const desc = await pick.getDescription();
 		expect(desc).has.string('Test Description');
+	});
+
+	it('getDetail returns the detail when present', async function () {
+		this.timeout(8000);
+		await new Workbench().executeCommand('Extension Test Command');
+		const inputbox = await InputBox.create();
+		const pick = await inputbox.findQuickPick('TestLabel');
+		expect(pick).not.undefined;
+		expect(await pick?.getDetail()).equals('/full/path/to/TestLabel');
+	});
+
+	it('getDetail returns undefined when absent', async function () {
+		this.timeout(8000);
+		await new Workbench().executeCommand('Extension Test Command');
+		const inputbox = await InputBox.create();
+		const pick = await inputbox.findQuickPick('NoDetail');
+		expect(pick).not.undefined;
+		expect(await pick?.getDetail()).undefined;
 	});
 
 	it('getActions works', async function () {

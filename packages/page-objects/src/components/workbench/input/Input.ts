@@ -364,6 +364,17 @@ export class QuickPickItem extends AbstractElement {
 	}
 
 	/**
+	 * Get the detail of the quick pick item, if present
+	 */
+	async getDetail(): Promise<string | undefined> {
+		const details = await this.findElements(Input.locators.Input.quickPickDetail);
+		if (details.length === 0 || !(await details[0].isDisplayed())) {
+			return undefined;
+		}
+		return details[0].getText();
+	}
+
+	/**
 	 * Get the index of the quick pick item
 	 */
 	getIndex(): number {
