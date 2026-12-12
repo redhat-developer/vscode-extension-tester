@@ -534,6 +534,7 @@ const input = {
 		quickPickPosition: (index: number) => By.xpath(`.//div[@role='treeitem' and @aria-posinset='${index}']`),
 		quickPickLabel: By.className('label-name'),
 		quickPickDescription: By.className('label-description'),
+		quickPickDetail: By.css('.quick-input-list-label-meta .monaco-icon-label'),
 		quickPickSelectAll: By.className('quick-input-check-all'),
 		quickPickIsSelected: 'aria-checked',
 		titleBar: By.className('quick-input-titlebar'),
