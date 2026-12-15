@@ -21,7 +21,11 @@ export function activate(context: vscode.ExtensionContext) {
 		vscode.workspace.updateWorkspaceFolders(0, 1);
 	});
 	const testCommand = vscode.commands.registerCommand('extension.test', async () => {
-		await vscode.window.showQuickPick([{ label: 'TestLabel', description: 'Test Description', detail: '/full/path/to/TestLabel' }, { label: 'NoDetail' }]);
+		await vscode.window.showQuickPick([
+			{ label: 'TestLabel', description: 'Test Description', detail: '/full/path/to/TestLabel' },
+			{ label: 'NoDetail' },
+			...Array.from({ length: 100 }, (_, index) => ({ label: `Item ${index + 1}` })),
+		]);
 	});
 	const webViewCommand = vscode.commands.registerCommand('extension.webview', async () => {
 		const col: vscode.ViewColumn = (vscode.window.activeTextEditor ? vscode.window.activeTextEditor.viewColumn : undefined) || vscode.ViewColumn.One;
