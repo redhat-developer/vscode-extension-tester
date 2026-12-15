@@ -57,8 +57,8 @@
     "ui-test"
   ],
   "supportedVersions": {
-    "vscode-min": "1.148.0",
-    "vscode-max": "1.150.0"
+    "vscode-min": "1.149.1",
+    "vscode-max": "1.151.0"
   },
   "dependencies": {
     "@redhat-developer/locators": "^1.29.0",
