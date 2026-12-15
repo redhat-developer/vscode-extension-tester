@@ -101,6 +101,54 @@ describe('QuickOpenBox', () => {
 	});
 });
 
+describe('Extension quick pick', function () {
+	this.timeout(8000);
+	let input: InputBox;
+
+	beforeEach(async function () {
+		this.timeout(15000);
+		await new Workbench().executeCommand('Extension Test Command');
+		input = await InputBox.create();
+		await waitFor(
+			async () => {
+				const [first] = await input.getQuickPicks();
+				return (await first?.getLabel()) === 'TestLabel';
+			},
+			{ timeout: 8000, message: 'Expected the extension quick pick to show TestLabel' },
+		);
+	});
+
+	afterEach(async () => {
+		await input?.cancel();
+	});
+
+	it('findQuickPick finds an item after scrolling', async function () {
+		this.timeout(30000);
+		const visible = await input.getQuickPicks();
+		const labels = await Promise.all(visible.map((pick) => pick.getLabel()));
+		expect(labels).not.to.include('Item 100');
+
+		const pick = await input.findQuickPick('Item 100');
+		expect(await pick?.getLabel()).to.equal('Item 100');
+	});
+
+	it('getDescription works', async () => {
+		const pick = await input.findQuickPick('TestLabel');
+		expect(await pick?.getDescription()).to.equal('Test Description');
+	});
+
+	it('getDetail returns the detail when present', async () => {
+		const pick = await input.findQuickPick('TestLabel');
+		expect(await pick?.getDetail()).to.equal('/full/path/to/TestLabel');
+	});
+
+	it('getDetail returns undefined when absent', async () => {
+		const pick = await input.findQuickPick('NoDetail');
+		expect(pick).not.undefined;
+		expect(await pick?.getDetail()).undefined;
+	});
+});
+
 describe('QuickPickItem', () => {
 	let item: QuickPickItem;
 	let input: QuickOpenBox;
@@ -130,33 +178,6 @@ describe('QuickPickItem', () => {
 	it('select works', async () => {
 		await item.select();
 		expect(await input.isDisplayed()).is.false;
-	});
-
-	it('getDescription works', async function () {
-		this.timeout(8000);
-		await new Workbench().executeCommand('Extension Test Command');
-		const inputbox = await InputBox.create();
-		const pick = (await inputbox.getQuickPicks())[0];
-		const desc = await pick.getDescription();
-		expect(desc).has.string('Test Description');
-	});
-
-	it('getDetail returns the detail when present', async function () {
-		this.timeout(8000);
-		await new Workbench().executeCommand('Extension Test Command');
-		const inputbox = await InputBox.create();
-		const pick = await inputbox.findQuickPick('TestLabel');
-		expect(pick).not.undefined;
-		expect(await pick?.getDetail()).equals('/full/path/to/TestLabel');
-	});
-
-	it('getDetail returns undefined when absent', async function () {
-		this.timeout(8000);
-		await new Workbench().executeCommand('Extension Test Command');
-		const inputbox = await InputBox.create();
-		const pick = await inputbox.findQuickPick('NoDetail');
-		expect(pick).not.undefined;
-		expect(await pick?.getDetail()).undefined;
 	});
 
 	it('getActions works', async function () {
