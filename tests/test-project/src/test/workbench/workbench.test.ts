@@ -16,8 +16,32 @@
  */
 
 import { expect } from 'chai';
-import { EditorView, Workbench } from 'vscode-extension-tester';
+import { EditorView, VSBrowser, Workbench } from 'vscode-extension-tester';
 import { waitFor } from '../testUtils';
+
+// Keep the title of the next editor tab named `arguments[1]` unreadable for `arguments[2]` ms
+// after VS Code adds the tab to the editor view `arguments[0]`. In a hidden window on Linux the
+// title of a new tab can read as empty right after the editor opens.
+const HIDE_NEXT_TAB_TITLE = `
+	const [editorView, title, delay] = arguments;
+	const observer = new MutationObserver(() => {
+		for (const label of editorView.querySelectorAll('.tab .label-name')) {
+			if (label.textContent === title) {
+				observer.disconnect();
+				label.style.visibility = 'hidden';
+				setTimeout(() => label.style.removeProperty('visibility'), delay);
+				return;
+			}
+		}
+	});
+	observer.observe(editorView, { childList: true, subtree: true, characterData: true });
+	window.__extesterHideNextTabTitle = observer;
+`;
+
+const STOP_HIDING_TAB_TITLE = `
+	window.__extesterHideNextTabTitle?.disconnect();
+	delete window.__extesterHideNextTabTitle;
+`;
 
 describe('Workbench', () => {
 	let bench: Workbench;
@@ -96,5 +120,18 @@ describe('Workbench', () => {
 		const editor = await bench.openSettings();
 		expect(await editor.getTitle()).equals('Settings');
 		await new EditorView().closeAllEditors();
+	});
+
+	it('openSettings waits for the Settings tab title to become readable', async function () {
+		this.timeout(20000);
+		const driver = VSBrowser.instance.driver;
+		await driver.executeScript(HIDE_NEXT_TAB_TITLE, new EditorView(), 'Settings', 1000);
+		try {
+			const editor = await bench.openSettings();
+			expect(await editor.getTitle()).equals('Settings');
+		} finally {
+			await driver.executeScript(STOP_HIDING_TAB_TITLE);
+			await new EditorView().closeAllEditors();
+		}
 	});
 });
