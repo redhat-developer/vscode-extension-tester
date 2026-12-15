@@ -21,7 +21,7 @@ import { TitleBar } from '../menu/TitleBar';
 import { SideBarView } from '../sidebar/SideBarView';
 import { ActivityBar } from '../activityBar/ActivityBar';
 import { StatusBar } from '../statusBar/StatusBar';
-import { EditorView } from '../editor/EditorView';
+import { EditorTabNotFound, EditorView } from '../editor/EditorView';
 import { BottomBarPanel } from '../bottomBar/BottomBarPanel';
 import { Notification, StandaloneNotification } from './Notification';
 import { NotificationsCenter } from './NotificationsCenter';
@@ -125,7 +125,23 @@ export class Workbench extends AbstractElement {
 	 */
 	async openSettings(): Promise<SettingsEditor> {
 		await this.executeCommand('Preferences: Open User Settings');
-		await new EditorView().openEditor('Settings');
+		const editorView = new EditorView();
+		// The Settings tab can be in the DOM before its title can be read (seen in a hidden
+		// window on Linux), so wait for the tab instead of looking it up only once.
+		await this.getWaitHelper().forCondition(
+			async () => {
+				try {
+					return await editorView.getTabByTitle('Settings');
+				} catch (e) {
+					if (e instanceof EditorTabNotFound) {
+						return undefined;
+					}
+					throw e;
+				}
+			},
+			{ timeout: 10_000, message: 'Settings editor tab did not appear' },
+		);
+		await editorView.openEditor('Settings');
 		await Workbench.driver.wait(until.elementLocated(Workbench.locators.Editor.constructor), 10_000);
 		// Wait for settings editor to fully load
 		const editor = new SettingsEditor();
