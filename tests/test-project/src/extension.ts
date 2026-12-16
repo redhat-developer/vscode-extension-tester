@@ -7,6 +7,30 @@ import { TreeView, TreeView2 } from './treeView';
 export const ERROR_MESSAGE_COMMAND = 'extension.errorMsg';
 
 export function activate(context: vscode.ExtensionContext) {
+	context.subscriptions.push(
+		vscode.languages.registerCodeActionsProvider(
+			{ scheme: 'file', pattern: '**/quick-fix.txt' },
+			{
+				provideCodeActions(document, range) {
+					const line = range.start.line;
+					if (line > 1) {
+						return [];
+					}
+					const titles = line === 0 ? ['First fix', 'Second fix', 'Disabled fix'] : Array.from({ length: 60 }, (_, i) => 'Fix ' + (i + 1));
+					return titles.map((title) => {
+						const action = new vscode.CodeAction(title, vscode.CodeActionKind.QuickFix);
+						if (title === 'Disabled fix') {
+							action.disabled = { reason: 'Unavailable' };
+							return action;
+						}
+						action.edit = new vscode.WorkspaceEdit();
+						action.edit.replace(document.uri, document.lineAt(line).range, title);
+						return action;
+					});
+				},
+			},
+		),
+	);
 	const openCommand = vscode.commands.registerCommand('extension.openFile', async () => {
 		const document = await vscode.workspace.openTextDocument(vscode.Uri.file(path.resolve(__dirname, '..', '..', 'resources', 'test-file.ts')));
 		await vscode.window.showTextDocument(document);

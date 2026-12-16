@@ -178,6 +178,12 @@ const editor = {
 		previousMatch: 'Previous match',
 		closePart: 'find',
 	},
+	CodeActionMenu: {
+		constructor: By.css('.action-widget'),
+		row: By.css('.monaco-list-row'),
+		item: By.css('.monaco-list-row.action:not(.option-disabled):not([aria-disabled="true"])'),
+		label: By.css('span.title'),
+	},
 	ContentAssist: {
 		constructor: By.className('suggest-widget'),
 		message: By.className('message'),

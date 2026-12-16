@@ -22,7 +22,8 @@
     "Testing"
   ],
   "activationEvents": [
-    "onView:fileExplorer"
+    "onView:fileExplorer",
+    "onLanguage:plaintext"
   ],
   "main": "./out/extension.js",
   "contributes": {

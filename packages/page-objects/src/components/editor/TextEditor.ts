@@ -15,7 +15,7 @@
  * limitations under the License.
  */
 
-import { ContentAssist, ContextMenu, InputBox } from '../..';
+import { ContentAssist, ContextMenu, InputBox, CodeActionMenu } from '../..';
 import { Key, until, WebElement, error } from 'selenium-webdriver';
 import { fileURLToPath } from 'node:url';
 import { StatusBar } from '../statusBar/StatusBar';
@@ -82,6 +82,45 @@ export class TextEditor extends Editor {
 		const filePath = fileURLToPath(await this.getFileUri());
 		// VS Code serializes file URIs with a lower case drive letter (file:///c%3A/...)
 		return filePath.replace(/^[a-z](?=:)/, (drive) => drive.toUpperCase());
+	}
+
+	/**
+	 * Open Quick Fix at the cursor. Throws a timeout error if no actions appear.
+	 * @param timeout maximum time in milliseconds to wait for the menu
+	 */
+	async openQuickFix(timeout: number = 5000): Promise<CodeActionMenu> {
+		if (!Number.isFinite(timeout) || timeout <= 0) {
+			throw new RangeError('Quick Fix timeout must be a positive finite number');
+		}
+		const widget = TextEditor.locators.CodeActionMenu.constructor;
+		// Ctrl+. can accept the focused action if an action menu is already open.
+		for (const popup of await this.getDriver().findElements(widget)) {
+			if (await new CodeActionMenu(popup).isOpen(true)) {
+				throw new Error('An action menu is already open');
+			}
+		}
+		const input = await this.findElement(TextEditor.locators.Editor.inputArea);
+		await input.sendKeys(Key.chord(TextEditor.ctlKey, '.'));
+		const menu = await this.getDriver().wait(
+			async () => {
+				try {
+					for (const popup of await this.findElements(widget)) {
+						const candidate = new CodeActionMenu(popup);
+						if ((await candidate.isOpen(true)) && (await popup.findElements(TextEditor.locators.CodeActionMenu.item)).length) {
+							return candidate;
+						}
+					}
+				} catch (err) {
+					if (!(err instanceof error.StaleElementReferenceError)) {
+						throw err;
+					}
+				}
+				return undefined;
+			},
+			timeout,
+			'No Quick Fix actions appeared at the cursor',
+		);
+		return menu!;
 	}
 
 	/**

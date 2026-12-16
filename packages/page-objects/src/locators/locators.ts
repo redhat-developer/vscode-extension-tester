@@ -183,6 +183,12 @@ export interface Locators {
 		nextMatch: string;
 		previousMatch: string;
 	};
+	CodeActionMenu: {
+		constructor: By;
+		row: By;
+		item: By;
+		label: By;
+	};
 	ContentAssist: {
 		constructor: By;
 		message: By;

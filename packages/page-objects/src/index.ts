@@ -82,6 +82,7 @@ export * from './components/editor/SettingsEditor';
 export * from './components/editor/DiffEditor';
 export * from './components/editor/WebView';
 export * from './components/editor/ContentAssist';
+export * from './components/editor/CodeActionMenu';
 export * from './components/editor/CustomEditor';
 export * from './components/editor/ExtensionEditorView';
 export * from './components/editor/ExtensionEditorDetailsSection';
