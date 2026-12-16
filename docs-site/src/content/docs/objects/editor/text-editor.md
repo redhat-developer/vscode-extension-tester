@@ -79,6 +79,23 @@ such as `path.resolve` or `path.join(__dirname, ...)`. On Windows, the drive let
 upper case (`C:\...`). `getFileUri()` returns the URI exactly as VS Code serializes it, which on
 Windows means a lower case, encoded drive letter (`file:///c%3A/...`).
 
+## Quick Fix
+
+Use `openQuickFix()` at the cursor to open the [CodeActionMenu](/vscode-extension-tester/objects/editor/code-action-menu/).
+
+```typescript
+await editor.moveCursor(1, 1);
+const menu = await editor.openQuickFix();
+try {
+  const fix = await menu.getItem('Add missing import');
+  if (fix) {
+    await fix.select();
+  }
+} finally {
+  await menu.close();
+}
+```
+
 ## Content Assist
 
 ```typescript
