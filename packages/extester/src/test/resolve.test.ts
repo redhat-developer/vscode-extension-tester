@@ -117,11 +117,16 @@ CodeUtil.prototype.getVSCodeVersions = async function () {
 		await fs.remove(project);
 	});
 
-	function resolve(...args: string[]) {
+	// CODE_VERSION and CODE_TYPE win over the options under test: keep the caller's shell values out of the CLI
+	function cliEnv() {
 		const env = { ...process.env };
 		delete env.CODE_VERSION;
 		delete env.CODE_TYPE;
-		const out = childProcess.execFileSync(process.execPath, ['-r', preload, cli, 'resolve', ...args], { cwd: project, env, encoding: 'utf8' });
+		return env;
+	}
+
+	function resolve(...args: string[]) {
+		const out = childProcess.execFileSync(process.execPath, ['-r', preload, cli, 'resolve', ...args], { cwd: project, env: cliEnv(), encoding: 'utf8' });
 		return JSON.parse(out);
 	}
 
@@ -150,7 +155,11 @@ CodeUtil.prototype.getVSCodeVersions = async function () {
 	});
 
 	it('fails for a version the stream does not have', () => {
-		const result = childProcess.spawnSync(process.execPath, ['-r', preload, cli, 'resolve', '-c', '1.999.0'], { cwd: project, encoding: 'utf8' });
+		const result = childProcess.spawnSync(process.execPath, ['-r', preload, cli, 'resolve', '-c', '1.999.0'], {
+			cwd: project,
+			env: cliEnv(),
+			encoding: 'utf8',
+		});
 		assert.strictEqual(result.status, 1);
 		assert.match(result.stdout + result.stderr, /1\.999\.0 is not available in stable stream/);
 	});
