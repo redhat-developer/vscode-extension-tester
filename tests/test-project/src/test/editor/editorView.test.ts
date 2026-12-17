@@ -225,26 +225,6 @@ describe('EditorView', function () {
 		it('isSelected works on inactive tab', async function () {
 			expect(await tab2.isSelected()).to.be.false;
 		});
-
-		it('getTooltip returns the file path without selecting the tab', async function () {
-			this.timeout(90000);
-			const file = 'test-file-a.txt';
-			await VSBrowser.instance.openResources(path.resolve(__dirname, '..', '..', '..', 'resources', file));
-			try {
-				const fileTab = await view.getTabByTitle(file);
-				await waitFor(() => fileTab.isSelected(), { message: 'File tab did not become active' });
-				expect((await fileTab.getTooltip()).replace(/\\/g, '/')).to.include('resources/' + file);
-
-				await view.openEditor('Untitled-3');
-				const otherTab = await view.getTabByTitle('Untitled-3');
-				await waitFor(() => otherTab.isSelected(), { message: 'Untitled-3 did not become active' });
-				const inactive = await view.getTabByTitle(file);
-				expect((await inactive.getTooltip()).replace(/\\/g, '/')).to.include('resources/' + file);
-				expect(await otherTab.isSelected()).to.be.true;
-			} finally {
-				await view.closeEditor(file);
-			}
-		});
 	});
 
 	describe('Editor Groups', function () {
@@ -358,4 +338,35 @@ describe('EditorView', function () {
 			);
 		}
 	}
+});
+
+describe('EditorTab.getTooltip', function () {
+	this.timeout(90000);
+
+	it('distinguishes files with the same name without switching tabs', async function () {
+		const view = new EditorView();
+		const resources = path.resolve(__dirname, '..', '..', '..', 'resources');
+		const files = ['debug-project/.vscode/settings.json', 'test-folder/.vscode/settings.json'];
+		await view.closeAllEditors();
+		try {
+			await VSBrowser.instance.openResources(...files.map((file) => path.join(resources, file)));
+			await waitFor(async () => (await view.getOpenTabs()).length === files.length, {
+				message: 'Both settings.json tabs should be open',
+			});
+
+			const active = await view.getActiveTab();
+			expect(active).to.exist;
+			const matches: string[] = [];
+			for (const tab of await view.getOpenTabs()) {
+				const tooltip = (await tab.getTooltip()).replace(/\\/g, '/');
+				const paths = files.filter((file) => tooltip.includes(file));
+				expect(paths, tooltip).to.have.lengthOf(1);
+				matches.push(paths[0]);
+				expect(await active?.isSelected()).to.be.true;
+			}
+			expect(matches).to.have.members(files);
+		} finally {
+			await view.closeAllEditors();
+		}
+	});
 });
