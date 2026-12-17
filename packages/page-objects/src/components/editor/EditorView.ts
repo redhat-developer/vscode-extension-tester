@@ -484,13 +484,21 @@ export class EditorTab extends ElementWithContextMenu {
 	 * Get the tab's plain-text tooltip without selecting the editor.
 	 */
 	async getTooltip(): Promise<string> {
-		// VS Code puts the tooltip on the inner label. The tab's own aria-label includes state such as the editor group.
-		const label = await this.findElement(EditorTab.locators.Editor.tabLabel);
-		const tooltip = (await label.getAttribute('aria-label')) || (await label.getAttribute('title'));
-		if (!tooltip) {
-			throw new NullAttributeError('EditorTab.getTooltip could not find a tab tooltip');
+		const { tabTitle, tabLabel } = EditorTab.locators.EditorView;
+		const title = await this.getAttribute(tabTitle);
+		if (title?.trim()) {
+			return title;
 		}
-		return tooltip;
+
+		// Managed hovers expose plain text on the inner label. The tab's own aria-label includes editor state.
+		const label = await this.findElement(EditorTab.locators.Editor.tabLabel);
+		for (const attribute of [tabTitle, tabLabel]) {
+			const tooltip = await label.getAttribute(attribute);
+			if (tooltip?.trim()) {
+				return tooltip;
+			}
+		}
+		throw new NullAttributeError('EditorTab.getTooltip could not find a tab tooltip');
 	}
 
 	/**

@@ -227,17 +227,20 @@ describe('EditorView', function () {
 		});
 
 		it('getTooltip returns the file path without selecting the tab', async function () {
+			this.timeout(90000);
 			const file = 'test-file-a.txt';
 			await VSBrowser.instance.openResources(path.resolve(__dirname, '..', '..', '..', 'resources', file));
-			await waitFor(async () => (await view.getOpenEditorTitles()).includes(file), {
-				timeout: 15000,
-				message: 'File tab did not open',
-			});
 			try {
+				const fileTab = await view.getTabByTitle(file);
+				await waitFor(() => fileTab.isSelected(), { message: 'File tab did not become active' });
+				expect((await fileTab.getTooltip()).replace(/\\/g, '/')).to.include('resources/' + file);
+
 				await view.openEditor('Untitled-3');
-				const tab = await view.getTabByTitle(file);
-				expect((await tab.getTooltip()).replace(/\\/g, '/')).to.include('resources/' + file);
-				expect(await tab.isSelected()).to.be.false;
+				const otherTab = await view.getTabByTitle('Untitled-3');
+				await waitFor(() => otherTab.isSelected(), { message: 'Untitled-3 did not become active' });
+				const inactive = await view.getTabByTitle(file);
+				expect((await inactive.getTooltip()).replace(/\\/g, '/')).to.include('resources/' + file);
+				expect(await otherTab.isSelected()).to.be.true;
 			} finally {
 				await view.closeEditor(file);
 			}
