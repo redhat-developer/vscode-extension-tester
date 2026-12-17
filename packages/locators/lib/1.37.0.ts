@@ -133,6 +133,7 @@ const editor = {
 		constructor: By.className('editor-instance'),
 		inputArea: By.className('inputarea'),
 		title: By.className('label-name'),
+		tabLabel: By.className('tab-label'),
 	},
 	TextEditor: {
 		activeTab: By.css('div.tab.active'),

@@ -16,7 +16,7 @@
  */
 
 import { error, Key, until, WebElement } from 'selenium-webdriver';
-import { TextEditor } from '../..';
+import { NullAttributeError, TextEditor } from '../..';
 import { AbstractElement } from '../AbstractElement';
 import { ElementWithContextMenu } from '../ElementWithContextMenu';
 import { DiffEditor } from './DiffEditor';
@@ -478,6 +478,19 @@ export class EditorTab extends ElementWithContextMenu {
 	async getTitle(): Promise<string> {
 		const label = await this.findElement(EditorTab.locators.Editor.title);
 		return await label.getText();
+	}
+
+	/**
+	 * Get the tab's plain-text tooltip without selecting the editor.
+	 */
+	async getTooltip(): Promise<string> {
+		// VS Code puts the tooltip on the inner label. The tab's own aria-label includes state such as the editor group.
+		const label = await this.findElement(EditorTab.locators.Editor.tabLabel);
+		const tooltip = (await label.getAttribute('aria-label')) || (await label.getAttribute('title'));
+		if (!tooltip) {
+			throw new NullAttributeError('EditorTab.getTooltip could not find a tab tooltip');
+		}
+		return tooltip;
 	}
 
 	/**

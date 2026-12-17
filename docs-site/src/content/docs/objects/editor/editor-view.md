@@ -124,9 +124,14 @@ const etab = await editor.getTab();
 
 ### Actions
 
+For a file tab, `getTitle()` returns the visible name and `getTooltip()` normally includes the file path.
+VS Code can shorten paths or add decorations. Preview tabs with rich tooltips may expose only the file name.
+
 ```typescript
 // get the tab title
 const title = await tab.getTitle();
+// read the plain-text tooltip without selecting the tab
+const tooltip = await tab.getTooltip();
 // select the tab
 await tab.select();
 // find if the tab is currently selected (active)

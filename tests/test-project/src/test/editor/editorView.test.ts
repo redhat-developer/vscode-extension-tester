@@ -15,6 +15,7 @@
  * limitations under the License.
  */
 
+import * as path from 'path';
 import { expect } from 'chai';
 import { satisfies } from 'compare-versions';
 import {
@@ -223,6 +224,23 @@ describe('EditorView', function () {
 
 		it('isSelected works on inactive tab', async function () {
 			expect(await tab2.isSelected()).to.be.false;
+		});
+
+		it('getTooltip returns the file path without selecting the tab', async function () {
+			const file = 'test-file-a.txt';
+			await VSBrowser.instance.openResources(path.resolve(__dirname, '..', '..', '..', 'resources', file));
+			await waitFor(async () => (await view.getOpenEditorTitles()).includes(file), {
+				timeout: 15000,
+				message: 'File tab did not open',
+			});
+			try {
+				await view.openEditor('Untitled-3');
+				const tab = await view.getTabByTitle(file);
+				expect((await tab.getTooltip()).replace(/\\/g, '/')).to.include('resources/' + file);
+				expect(await tab.isSelected()).to.be.false;
+			} finally {
+				await view.closeEditor(file);
+			}
 		});
 	});
 
