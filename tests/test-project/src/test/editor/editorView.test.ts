@@ -354,13 +354,22 @@ describe('EditorTab.getTooltip', function () {
 				message: 'Both settings.json tabs should be open',
 			});
 
+			const activeFile = await waitFor(
+				async () => {
+					const uri = await new TextEditor().getFileUri();
+					return files.find((file) => uri?.endsWith('/' + file));
+				},
+				{ message: 'Expected one of the settings files in the active editor' },
+			);
 			const active = await view.getActiveTab();
 			expect(active).to.exist;
 			const matches: string[] = [];
 			for (const tab of await view.getOpenTabs()) {
+				const selected = await tab.isSelected();
 				const tooltip = (await tab.getTooltip()).replace(/\\/g, '/');
-				const paths = files.filter((file) => tooltip.includes(file));
+				const paths = files.filter((file) => tooltip.endsWith('/' + file) || tooltip.includes('/' + file + ' \u2022 '));
 				expect(paths, tooltip).to.have.lengthOf(1);
+				expect(paths[0] === activeFile, tooltip).to.equal(selected);
 				matches.push(paths[0]);
 				expect(await active?.isSelected()).to.be.true;
 			}
