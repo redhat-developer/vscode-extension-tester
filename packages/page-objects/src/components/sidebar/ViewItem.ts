@@ -38,11 +38,22 @@ export abstract class ViewItem extends ElementWithContextMenu {
  * Abstract representation of a row in the tree inside a view content section
  */
 export abstract class TreeItem extends ViewItem {
+	private static _childrenLoadTimeout: number = 30_000;
+
 	/**
 	 * How long `getChildren`, `findChildItem` and `hasChildren` wait for VS Code to finish loading
-	 * the children of an item, in milliseconds. Raise it for trees backed by a slow remote service.
+	 * the children of an item, in milliseconds (30 s by default). Raise it for trees backed by a slow remote service.
 	 */
-	static childrenLoadTimeout: number = 30_000;
+	static get childrenLoadTimeout(): number {
+		return TreeItem._childrenLoadTimeout;
+	}
+
+	static set childrenLoadTimeout(timeout: number) {
+		if (!Number.isFinite(timeout) || timeout < 0) {
+			throw new RangeError(`childrenLoadTimeout must be a non-negative number of milliseconds, got ${timeout}`);
+		}
+		TreeItem._childrenLoadTimeout = timeout;
+	}
 
 	/**
 	 * Retrieves the label of this view item
