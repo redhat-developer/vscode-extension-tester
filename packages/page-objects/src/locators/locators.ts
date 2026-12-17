@@ -327,6 +327,7 @@ export interface Locators {
 		actionLabel: By;
 		actionTitle: string;
 		twistie: By;
+		twistieLoading: string;
 	};
 	DefaultTreeSection: {
 		itemRow: By;

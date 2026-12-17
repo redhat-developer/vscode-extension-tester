@@ -89,8 +89,19 @@ export function activate(context: vscode.ExtensionContext) {
 	context.subscriptions.push(
 		vscode.window.createTreeView('emptyView', {
 			treeDataProvider: {
-				getChildren: () => (emptyViewNoContent ? undefined : [{ key: 'There is content!' }]),
-				getTreeItem: (e) => new vscode.TreeItem(e.key),
+				getChildren: async (e?: { key: string }) => {
+					if (emptyViewNoContent) {
+						return undefined;
+					}
+					if (!e) {
+						return [{ key: 'There is content!' }, { key: SLOW_ITEM }];
+					}
+					// a slow provider, like one that asks a remote server: VS Code shows a loading spinner meanwhile
+					await new Promise((resolve) => setTimeout(resolve, 4000));
+					return [{ key: `${SLOW_ITEM} child` }];
+				},
+				getTreeItem: (e) =>
+					new vscode.TreeItem(e.key, e.key === SLOW_ITEM ? vscode.TreeItemCollapsibleState.Collapsed : vscode.TreeItemCollapsibleState.None),
 				onDidChangeTreeData: emitter.event,
 			},
 		}),
@@ -127,6 +138,7 @@ export function activate(context: vscode.ExtensionContext) {
 export function deactivate() {}
 
 let emptyViewNoContent: boolean = true;
+const SLOW_ITEM = 'Slow to load';
 const emitter = new vscode.EventEmitter<undefined>();
 // Numbers the test webviews so that tests can tell them apart by title
 let webViewCount = 0;
