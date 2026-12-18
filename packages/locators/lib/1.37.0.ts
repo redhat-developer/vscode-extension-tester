@@ -133,6 +133,8 @@ const editor = {
 		constructor: By.className('editor-instance'),
 		inputArea: By.className('inputarea'),
 		title: By.className('label-name'),
+		tabLabelElement: By.className('tab-label'),
+		tabHoverContents: By.css(':scope.monaco-hover.workbench-hover .hover-contents:has(a[data-href*="workbench.editor.enablePreview"])'),
 	},
 	TextEditor: {
 		activeTab: By.css('div.tab.active'),
