@@ -38,6 +38,23 @@ export abstract class ViewItem extends ElementWithContextMenu {
  * Abstract representation of a row in the tree inside a view content section
  */
 export abstract class TreeItem extends ViewItem {
+	private static _childrenLoadTimeout: number = 30_000;
+
+	/**
+	 * How long `getChildren`, `findChildItem` and `hasChildren` wait for VS Code to finish loading
+	 * the children of an item, in milliseconds (30 s by default). Raise it for trees backed by a slow remote service.
+	 */
+	static get childrenLoadTimeout(): number {
+		return TreeItem._childrenLoadTimeout;
+	}
+
+	static set childrenLoadTimeout(timeout: number) {
+		if (!Number.isFinite(timeout) || timeout < 0) {
+			throw new RangeError(`childrenLoadTimeout must be a non-negative number of milliseconds, got ${timeout}`);
+		}
+		TreeItem._childrenLoadTimeout = timeout;
+	}
+
 	/**
 	 * Retrieves the label of this view item
 	 */
@@ -86,6 +103,24 @@ export abstract class TreeItem extends ViewItem {
 	 * @returns Promise resolving to true/false
 	 */
 	abstract isExpandable(): Promise<boolean>;
+
+	/**
+	 * Finds whether VS Code is still loading the children of this item, i.e. its twistie shows
+	 * the loading spinner. A tree data provider with a slow `getChildren` (for example one that
+	 * asks a remote server) leaves an expanded item in this state, with no child rows yet.
+	 * @returns Promise resolving to true/false
+	 */
+	async isLoading(): Promise<boolean> {
+		try {
+			const classes = (await (await this.findTwistie()).getAttribute('class')) ?? '';
+			return classes.split(/\s+/).includes(TreeItem.locators.TreeItem.twistieLoading);
+		} catch (e) {
+			if (e instanceof error.NoSuchElementError || e instanceof error.StaleElementReferenceError) {
+				return false;
+			}
+			throw e;
+		}
+	}
 
 	/**
 	 * Expands the current item, if it can be expanded and is collapsed.
@@ -203,16 +238,24 @@ export abstract class TreeItem extends ViewItem {
 		await this.expand();
 
 		if (!expandable || wasExpanded) {
+			// a slow tree data provider keeps the item expanded but without child rows while it loads
+			await this.waitForChildrenLoaded();
 			return await this.findChildRows(locator);
 		}
 		// The item reports itself expanded before VS Code renders its children, so give the rows a moment
 		// to appear and settle. An expandable item can legitimately have no children, hence the short wait.
+		// A slow provider shows no rows but a loading spinner, which VS Code only adds 800 ms after it
+		// started asking for the children, so wait for either and then for the loading to end.
 		const wait = this.getWaitHelper();
 		await wait
-			.forCondition(async () => (await this.findChildRows(locator)).length > 0, { timeout: 1000, pollInterval: 50 })
+			.forCondition(async () => (await this.findChildRows(locator)).length > 0 || (await this.isLoading()), {
+				timeout: 1500,
+				pollInterval: 50,
+			})
 			.catch(() => {
 				/* no children rendered, the item may have none */
 			});
+		await this.waitForChildrenLoaded();
 		await wait
 			.forCountStable(async () => (await this.findChildRows(locator)).length, { timeout: 2000, stableChecks: 2, stabilityInterval: 100 })
 			.catch(() => {
@@ -244,6 +287,22 @@ export abstract class TreeItem extends ViewItem {
 			items.push(rows[i]);
 		}
 		return items;
+	}
+
+	/**
+	 * Wait while VS Code loads the children of this item (see {@link TreeItem.isLoading}),
+	 * so that a slow tree data provider does not look like an item without children.
+	 * Gives up quietly after the timeout and lets the caller read whatever rows exist.
+	 * @param timeout maximum time to wait in milliseconds
+	 */
+	protected async waitForChildrenLoaded(timeout: number = TreeItem.childrenLoadTimeout): Promise<void> {
+		try {
+			await this.getDriver().wait(async () => !(await this.isLoading()), timeout);
+		} catch (e) {
+			if (!(e instanceof error.TimeoutError)) {
+				throw e;
+			}
+		}
 	}
 
 	protected async findTwistie(): Promise<WebElement> {

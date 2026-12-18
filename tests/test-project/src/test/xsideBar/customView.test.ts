@@ -198,6 +198,18 @@ describe('CustomTreeSection', () => {
 			});
 			expect(await emptyViewSection.findWelcomeContent()).to.be.undefined;
 		});
+
+		it('findChildItem waits for children that are still loading', async function () {
+			this.timeout(30_000);
+			const slow = (await waitFor(async () => await emptyViewSection.findItem('Slow to load'), {
+				timeout: 8_000,
+				message: 'Slow item not shown',
+			})) as CustomTreeItem;
+			// the provider takes 4 s, longer than the short wait for rows to appear
+			const child = await slow.findChildItem('Slow to load child');
+			expect(child).to.not.be.undefined;
+			expect(await slow.isLoading()).to.be.false;
+		});
 	});
 
 	describe('CustomViewItem', () => {

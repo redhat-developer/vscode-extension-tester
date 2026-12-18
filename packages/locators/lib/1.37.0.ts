@@ -332,6 +332,7 @@ const sideBar = {
 		actionLabel: By.className('action-label'),
 		actionTitle: 'title',
 		twistie: By.className('monaco-tl-twistie'),
+		twistieLoading: 'codicon-tree-item-loading',
 	},
 	DefaultTreeSection: {
 		itemRow: By.className('monaco-list-row'),
