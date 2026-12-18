@@ -32,6 +32,8 @@ The locator keys (`MyExtensionPanel.locators.MyExtensionPanel.*`) are resolved f
 await myPanel.withRecovery(async (self) => self.getText());
 ```
 
+Page objects use the exported `WaitHelper` for their own waits, and so can your tests and page objects. See [Waiting and Test Stability](/vscode-extension-tester/guides/waiting-and-stability/) for the waits, retries and error classes ExTester ships, and [VSBrowser API](/vscode-extension-tester/guides/vsbrowser/) for the handle on the running VS Code.
+
 ## Activity Bar
 
 - [ActionsControl](/vscode-extension-tester/objects/activity-bar/actions-control/)

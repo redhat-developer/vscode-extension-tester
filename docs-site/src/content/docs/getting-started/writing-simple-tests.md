@@ -61,3 +61,9 @@ module.exports = {
 ```
 
 Instead of passing CLI flags in the npm script, options can also live in an `extester.config.json` file — see [Using a Config File](/vscode-extension-tester/guides/test-setup/#using-a-config-file).
+
+## Next steps
+
+- Drive VS Code through the [page objects](/vscode-extension-tester/objects/) instead of raw WebDriver calls.
+- Wait for the UI instead of sleeping: [Waiting and Test Stability](/vscode-extension-tester/guides/waiting-and-stability/) covers the `WaitHelper` and the other waits ExTester ships.
+- See what `VSBrowser.instance` offers in the [VSBrowser API](/vscode-extension-tester/guides/vsbrowser/).

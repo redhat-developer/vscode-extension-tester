@@ -117,6 +117,8 @@ export default defineConfig({
             'guides/typescript-tests',
             'guides/mocha-configuration',
             'guides/global-setup-and-teardown',
+            'guides/waiting-and-stability',
+            'guides/vsbrowser',
             'guides/debugging-tests',
             'guides/code-coverage',
             'guides/locale-testing',
