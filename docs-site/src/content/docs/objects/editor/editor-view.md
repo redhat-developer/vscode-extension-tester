@@ -125,7 +125,11 @@ const etab = await editor.getTab();
 ### Actions
 
 For a file tab, `getTitle()` returns the visible name and `getTooltip()` normally includes the file path.
-VS Code can shorten paths or add decorations. Preview tabs with rich tooltips may expose only the file name.
+VS Code can shorten paths or add decorations. For preview tabs, `getTooltip()` uses the default
+**Show Hover** shortcut (Ctrl+K Ctrl+I, or Cmd+K Cmd+I on macOS) to read the displayed text,
+including the preview indicator. It dismisses the hover without selecting the tab and restores
+focus if the previous control is still available. If the hover is unavailable or shows only the
+file name, the method throws an error. Double-click the tab to pin it before retrying.
 
 ```typescript
 // get the tab title

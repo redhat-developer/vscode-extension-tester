@@ -19,6 +19,8 @@ import * as path from 'path';
 import { expect } from 'chai';
 import { satisfies } from 'compare-versions';
 import {
+	ActivityBar,
+	DefaultTreeSection,
 	EditorView,
 	EditorTab,
 	EditorTabNotFound,
@@ -30,6 +32,7 @@ import {
 	QuickOpenBox,
 	DiffEditor,
 	InputBox,
+	ViewControl,
 	VSBrowser,
 	NotificationType,
 	ContextMenu,
@@ -342,6 +345,40 @@ describe('EditorView', function () {
 
 describe('EditorTab.getTooltip', function () {
 	this.timeout(90000);
+
+	it('reads a preview tab hover without changing the active editor or keyboard focus', async function () {
+		const view = new EditorView();
+		const previewSetting = async () => (await new Workbench().openSettings()).findSettingByID('workbench.editor.enablePreview');
+		await view.closeAllEditors();
+		const setting = await previewSetting();
+		const previous = await setting.getValue();
+		try {
+			await setting.setValue(true);
+			const explorer = await ((await new ActivityBar().getViewControl('Explorer')) as ViewControl).openView();
+			const section = await waitFor(() => explorer.getContent().getSection<DefaultTreeSection>('test-project'));
+			await section.openItem('package.json');
+			await waitFor(async () => (await (await view.getActiveTab())?.getTitle()) === 'package.json', {
+				message: 'The Explorer did not open package.json',
+			});
+			const activeTooltip = await (await view.getTabByTitle('package.json')).getTooltip();
+			expect(activeTooltip.replace(/\\/g, '/')).to.include('/test-project/package.json');
+			expect(activeTooltip).to.include('(preview');
+
+			await view.openEditor('Settings');
+			const tab = await view.getTabByTitle('package.json');
+			expect(await tab.isSelected()).to.be.false;
+			const focused = await view.getDriver().switchTo().activeElement();
+			expect(await tab.getTooltip()).to.equal(activeTooltip);
+			expect(await view.getDriver().switchTo().activeElement().getId()).to.equal(await focused.getId());
+			expect(await (await view.getActiveTab())?.getTitle()).to.equal('Settings');
+		} finally {
+			try {
+				await (await previewSetting()).setValue(previous);
+			} finally {
+				await view.closeAllEditors();
+			}
+		}
+	});
 
 	it('distinguishes files with the same name without switching tabs', async function () {
 		const view = new EditorView();

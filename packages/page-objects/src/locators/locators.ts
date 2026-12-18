@@ -139,7 +139,8 @@ export interface Locators {
 		constructor: By;
 		inputArea: By;
 		title: By;
-		tabLabel: By;
+		tabLabelElement: By;
+		tabHoverContents: By;
 	};
 	TextEditor: {
 		activeTab: By;

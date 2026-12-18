@@ -468,6 +468,8 @@ export class EditorGroup extends AbstractElement {
  * Page object for editor view tab
  */
 export class EditorTab extends ElementWithContextMenu {
+	private static previewHoverQueue: Promise<void> = Promise.resolve();
+
 	constructor(element: WebElement, view: EditorView) {
 		super(element, view);
 	}
@@ -482,6 +484,9 @@ export class EditorTab extends ElementWithContextMenu {
 
 	/**
 	 * Get the tab's plain-text tooltip without selecting the editor.
+	 * Preview tabs use VS Code's Show Hover shortcut and temporarily take keyboard focus.
+	 * @throws NullAttributeError if a pinned tab has no tooltip text.
+	 * @throws Error if the preview hover does not appear.
 	 */
 	async getTooltip(): Promise<string> {
 		const { tabTitle, tabLabel } = EditorTab.locators.EditorView;
@@ -490,15 +495,82 @@ export class EditorTab extends ElementWithContextMenu {
 			return title;
 		}
 
-		// Managed hovers expose plain text on the inner label. The tab's own aria-label includes editor state.
-		const label = await this.findElement(EditorTab.locators.Editor.tabLabel);
-		for (const attribute of [tabTitle, tabLabel]) {
-			const tooltip = await label.getAttribute(attribute);
-			if (tooltip?.trim()) {
-				return tooltip;
-			}
+		const label = await this.findElement(EditorTab.locators.Editor.tabLabelElement);
+		const labelTitle = await label.getAttribute(tabTitle);
+		if (labelTitle?.trim()) {
+			return labelTitle;
+		}
+
+		// VS Code marks unpinned labels as italic and puts only the filename in their aria-label.
+		const tooltip = await label.getAttribute(tabLabel);
+		if ((await label.getAttribute('class'))?.split(/\s+/).includes('italic')) {
+			const labelText = tooltip?.trim() || (await this.getTitle()).trim();
+			const read = EditorTab.previewHoverQueue.then(() => this.getPreviewTooltip(labelText));
+			EditorTab.previewHoverQueue = read.then(
+				() => undefined,
+				() => undefined,
+			);
+			return read;
+		}
+		if (tooltip?.trim()) {
+			return tooltip;
 		}
 		throw new NullAttributeError('EditorTab.getTooltip could not find a tab tooltip');
+	}
+
+	private async getPreviewTooltip(label: string): Promise<string> {
+		const driver = this.getDriver();
+		const previous = await driver.switchTo().activeElement();
+		const previousId = await previous.getId();
+		const getHoverContents = async () => {
+			const focused = await driver.switchTo().activeElement();
+			if ((await focused.getId()) === previousId) {
+				return undefined;
+			}
+			try {
+				const [contents] = await focused.findElements(EditorTab.locators.Editor.tabHoverContents);
+				return contents;
+			} catch (e) {
+				if (e instanceof error.StaleElementReferenceError) {
+					return undefined;
+				}
+				throw e;
+			}
+		};
+		const message = 'Cannot read the preview tab tooltip. Double-click the tab to pin it and get the file path.';
+		try {
+			// ExTester delays mouse hovers. Show Hover opens the same widget immediately without clicking the tab.
+			await this.sendKeys(Key.chord(EditorTab.ctlKey, 'k'), Key.chord(EditorTab.ctlKey, 'i'));
+			return await this.getWaitHelper().forCondition(
+				async () => {
+					const contents = await getHoverContents();
+					const text = (await contents?.getText())?.trim();
+					return text && text !== label ? text : '';
+				},
+				{ timeout: 5000, message },
+			);
+		} finally {
+			try {
+				if (await getHoverContents()) {
+					await driver.actions().sendKeys(Key.ESCAPE).perform();
+				}
+			} finally {
+				await this.restoreFocus(previous);
+			}
+		}
+	}
+
+	private async restoreFocus(previous: WebElement): Promise<void> {
+		try {
+			await this.getDriver().executeScript(
+				'if (arguments[0] === document.body) document.activeElement.blur(); else arguments[0].focus({ preventScroll: true });',
+				previous,
+			);
+		} catch (e) {
+			if (!(e instanceof error.StaleElementReferenceError)) {
+				throw e;
+			}
+		}
 	}
 
 	/**
