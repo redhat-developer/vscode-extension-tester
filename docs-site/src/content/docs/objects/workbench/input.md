@@ -126,6 +126,8 @@ await reloadButton.click();
 
 `getButton(label)` returns the matching button or throws an `ElementNotFoundError` if it cannot be found. The error message includes the labels of the available buttons.
 
+The label returned by `QuickInputAction.getLabel()` for the Back button may include its keyboard shortcut (for example, `Back (Ctrl+Alt+-)`). You can still retrieve it with `input.getButton('Back')` without specifying the keybinding.
+
 Title-bar buttons use the existing `QuickInputAction` page object:
 
 ```typescript

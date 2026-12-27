@@ -168,18 +168,11 @@ describe('Quick Input title bar buttons', () => {
 
 	it('getButtons returns title-bar buttons and excludes item buttons', async () => {
 		const buttons = await input.getButtons();
-		const labels = await Promise.all(
-			buttons.map(async (button) => {
-				try {
-					return await button.getLabel();
-				} catch {
-					return '';
-				}
-			}),
-		);
+		const labels = await Promise.all(buttons.map((button) => button.getLabel()));
 
 		expect(labels).to.include('Reload items');
 		expect(labels).to.include('Toggle filter');
+		expect(labels.some((label) => label.startsWith('Back'))).to.be.true;
 		expect(buttons.length).to.be.at.least(3);
 		expect(labels).not.to.include('Delete item');
 	});
@@ -196,6 +189,14 @@ describe('Quick Input title bar buttons', () => {
 			},
 			{ timeout: 5000, message: 'Expected the quick pick items to reload' },
 		);
+	});
+
+	it('getButton retrieves and clicks the Back button', async function () {
+		this.timeout(8000);
+		const button = await input.getButton('Back');
+		await button.click();
+
+		await waitFor(async () => !(await input.isDisplayed()), { timeout: 5000, message: 'Expected the quick input picker to close after clicking Back' });
 	});
 
 	it('getButton supports toggle buttons', async () => {

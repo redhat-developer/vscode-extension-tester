@@ -334,12 +334,12 @@ export abstract class Input extends AbstractElement {
 	 */
 	async getButton(label: string): Promise<QuickInputAction> {
 		const buttons = await this.getButtons();
-		const availableLabels: string[] = [];
+		const availableButtons: { button: QuickInputAction; label: string }[] = [];
 
 		for (const button of buttons) {
 			try {
 				const buttonLabel = await button.getLabel();
-				availableLabels.push(buttonLabel);
+				availableButtons.push({ button, label: buttonLabel });
 				if (buttonLabel === label) {
 					return button;
 				}
@@ -351,9 +351,15 @@ export abstract class Input extends AbstractElement {
 			}
 		}
 
-		throw new ElementNotFoundError(`Quick Input title-bar button "${label}" was not found. Available buttons: ${availableLabels.join(', ') || 'none'}.`);
-	}
+		const buttonWithoutKeybinding = availableButtons.find(({ label: buttonLabel }) => buttonLabel.replace(/\s+\([^()]*\)$/, '') === label);
+		if (buttonWithoutKeybinding) {
+			return buttonWithoutKeybinding.button;
+		}
 
+		throw new ElementNotFoundError(
+			`Quick Input title-bar button "${label}" was not found. Available buttons: ${availableButtons.map(({ label: buttonLabel }) => buttonLabel).join(', ') || 'none'}.`,
+		);
+	}
 	/**
 	 * Find whether the input box has an active progress bar
 	 * @returns Promise resolving to true/false
