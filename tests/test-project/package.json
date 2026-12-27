@@ -102,6 +102,10 @@
         "title": "Test Quickpicks"
       },
       {
+        "command": "extension.quickPickButtons",
+        "title": "Test Quick Input Buttons"
+      },
+      {
         "command": "extension.populateTestView",
         "title": "Populate Test View"
       },

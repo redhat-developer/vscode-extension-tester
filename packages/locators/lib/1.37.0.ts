@@ -549,6 +549,7 @@ const input = {
 		titleBar: By.className('quick-input-titlebar'),
 		title: By.className('quick-input-title'),
 		backButton: By.className('codicon-quick-input-back'),
+		titleBarButtons: By.xpath(`.//*[@role='button' or @role='checkbox']`),
 		multiSelectIndex: (index: number) => By.xpath(`.//div[@role='treeitem' and @data-index='${index}']`),
 		button: By.xpath(`.//a[@role='button']`),
 		buttonLabel: 'title',

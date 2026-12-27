@@ -547,6 +547,7 @@ export interface Locators {
 		titleBar: By;
 		title: By;
 		backButton: By;
+		titleBarButtons: By;
 		multiSelectIndex: (index: number) => By;
 		button: By;
 		buttonLabel: string;

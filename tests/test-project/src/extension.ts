@@ -79,6 +79,40 @@ export function activate(context: vscode.ExtensionContext) {
 			ignoreFocusOut: true,
 		});
 	});
+	const quickPickButtonsCommand = vscode.commands.registerCommand('extension.quickPickButtons', () => {
+		const quickPick = vscode.window.createQuickPick();
+		quickPick.title = 'Test Quick Input Buttons';
+		quickPick.items = [
+			{
+				label: 'Item A',
+				buttons: [{ iconPath: new vscode.ThemeIcon('trash'), tooltip: 'Delete item' }],
+			},
+			{ label: 'Item B' },
+		];
+		quickPick.buttons = [
+			vscode.QuickInputButtons.Back,
+			{
+				iconPath: new vscode.ThemeIcon('refresh'),
+				tooltip: 'Reload items',
+			},
+			{
+				iconPath: new vscode.ThemeIcon('eye'),
+				tooltip: 'Toggle filter',
+				toggle: { checked: false },
+			},
+		];
+		quickPick.onDidTriggerButton((button) => {
+			if (button.tooltip === 'Reload items') {
+				quickPick.items = [{ label: 'Item C' }, { label: 'Item D' }];
+			} else if (button.tooltip === 'Toggle filter' && button.toggle) {
+				button.toggle.checked = !button.toggle.checked;
+			} else if (button === vscode.QuickInputButtons.Back) {
+				quickPick.hide();
+			}
+		});
+		quickPick.onDidAccept(() => quickPick.hide());
+		quickPick.show();
+	});
 
 	context.subscriptions.push(
 		vscode.commands.registerCommand('extension.helloWorld', async () => {
@@ -97,6 +131,7 @@ export function activate(context: vscode.ExtensionContext) {
 	context.subscriptions.push(webViewCommand);
 	context.subscriptions.push(notificationCommand);
 	context.subscriptions.push(quickPickCommand);
+	context.subscriptions.push(quickPickButtonsCommand);
 	context.subscriptions.push(vscode.commands.registerCommand('extension.warningMsg', () => vscode.window.showWarningMessage('This is a warning!')));
 	context.subscriptions.push(vscode.commands.registerCommand(ERROR_MESSAGE_COMMAND, () => vscode.window.showErrorMessage('This is an error!')));
 	context.subscriptions.push(CatScratchEditorProvider.register(context));

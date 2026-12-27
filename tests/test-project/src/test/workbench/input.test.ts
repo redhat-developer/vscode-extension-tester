@@ -17,7 +17,7 @@
 
 import { expect } from 'chai';
 import { satisfies } from 'compare-versions';
-import { QuickOpenBox, Workbench, QuickPickItem, InputBox, StatusBar, EditorView, VSBrowser } from 'vscode-extension-tester';
+import { QuickOpenBox, Workbench, QuickPickItem, InputBox, StatusBar, EditorView, VSBrowser, ElementNotFoundError } from 'vscode-extension-tester';
 import { getWaitHelper, waitFor } from '../testUtils';
 import * as path from 'path';
 
@@ -146,6 +146,78 @@ describe('Extension quick pick', function () {
 		const pick = await input.findQuickPick('NoDetail');
 		expect(pick).not.undefined;
 		expect(await pick?.getDetail()).undefined;
+	});
+});
+
+describe('Quick Input title bar buttons', () => {
+	let input: InputBox;
+
+	beforeEach(async function () {
+		this.timeout(10000);
+		await new Workbench().executeCommand('Test Quick Input Buttons');
+		input = await InputBox.create(8000);
+	});
+
+	afterEach(async () => {
+		try {
+			await input?.cancel();
+		} catch {
+			// The picker may already have been closed by a test.
+		}
+	});
+
+	it('getButtons returns title-bar buttons and excludes item buttons', async () => {
+		const buttons = await input.getButtons();
+		const labels = await Promise.all(
+			buttons.map(async (button) => {
+				try {
+					return await button.getLabel();
+				} catch {
+					return '';
+				}
+			}),
+		);
+
+		expect(labels).to.include('Reload items');
+		expect(labels).to.include('Toggle filter');
+		expect(buttons.length).to.be.at.least(3);
+		expect(labels).not.to.include('Delete item');
+	});
+
+	it('getButton retrieves and clicks a title-bar button', async function () {
+		this.timeout(8000);
+		const button = await input.getButton('Reload items');
+		await button.click();
+
+		await waitFor(
+			async () => {
+				const [first] = await input.getQuickPicks();
+				return (await first?.getLabel()) === 'Item C';
+			},
+			{ timeout: 5000, message: 'Expected the quick pick items to reload' },
+		);
+	});
+
+	it('getButton supports toggle buttons', async () => {
+		const button = await input.getButton('Toggle filter');
+		expect(await button.getLabel()).to.equal('Toggle filter');
+	});
+
+	it('getButton throws ElementNotFoundError and lists available buttons', async () => {
+		let thrown: unknown;
+		try {
+			await input.getButton('Missing button');
+		} catch (error) {
+			thrown = error;
+		}
+
+		expect(thrown).to.be.instanceOf(ElementNotFoundError);
+		expect((thrown as Error).message).to.contain('Reload items');
+		expect((thrown as Error).message).to.contain('Toggle filter');
+	});
+
+	it('back remains functional when the Back button is present', async () => {
+		expect(await input.back()).to.be.true;
 	});
 });
 

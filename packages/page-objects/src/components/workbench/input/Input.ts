@@ -17,7 +17,7 @@
 
 import { AbstractElement } from '../../AbstractElement';
 import { Key, WebElement, By, error } from 'selenium-webdriver';
-import { NullAttributeError, QuickOpenBox } from '../../..';
+import { ElementNotFoundError, NullAttributeError, QuickOpenBox } from '../../..';
 import { sep } from 'path';
 
 /**
@@ -297,6 +297,64 @@ export abstract class Input extends AbstractElement {
 	}
 
 	/**
+	 * Retrieve the buttons displayed in the input title bar.
+	 * This includes the Back button when it is shown.
+	 * @returns Promise resolving to an array of QuickInputAction objects
+	 */
+	async getButtons(): Promise<QuickInputAction[]> {
+		const titleBars = await this.findElements(Input.locators.Input.titleBar);
+		if (titleBars.length === 0 || !(await titleBars[0].isDisplayed())) {
+			return [];
+		}
+
+		const elements = await titleBars[0].findElements(Input.locators.Input.titleBarButtons);
+		const buttons: QuickInputAction[] = [];
+
+		for (const element of elements) {
+			try {
+				if (await element.isDisplayed()) {
+					buttons.push(await new QuickInputAction(element, this).wait());
+				}
+			} catch (e: any) {
+				if (e.name === 'StaleElementReferenceError') {
+					continue;
+				}
+				throw e;
+			}
+		}
+
+		return buttons;
+	}
+
+	/**
+	 * Retrieve a title-bar button by its label or tooltip.
+	 * @param label Label or tooltip of the button
+	 * @returns Promise resolving to the matching QuickInputAction
+	 * @throws ElementNotFoundError if no matching button exists
+	 */
+	async getButton(label: string): Promise<QuickInputAction> {
+		const buttons = await this.getButtons();
+		const availableLabels: string[] = [];
+
+		for (const button of buttons) {
+			try {
+				const buttonLabel = await button.getLabel();
+				availableLabels.push(buttonLabel);
+				if (buttonLabel === label) {
+					return button;
+				}
+			} catch (e: any) {
+				if (e.name === 'StaleElementReferenceError') {
+					continue;
+				}
+				throw e;
+			}
+		}
+
+		throw new ElementNotFoundError(`Quick Input title-bar button "${label}" was not found. Available buttons: ${availableLabels.join(', ') || 'none'}.`);
+	}
+
+	/**
 	 * Find whether the input box has an active progress bar
 	 * @returns Promise resolving to true/false
 	 */
@@ -447,7 +505,7 @@ export class QuickPickItem extends AbstractElement {
  * Action bound to a QuickPickItem.
  */
 export class QuickInputAction extends AbstractElement {
-	constructor(element: WebElement, viewPart: QuickPickItem) {
+	constructor(element: WebElement, viewPart: Input | QuickPickItem) {
 		super(element, viewPart);
 	}
 
