@@ -189,6 +189,9 @@ describe('Quick Input title bar buttons', () => {
 			},
 			{ timeout: 5000, message: 'Expected the quick pick items to reload' },
 		);
+
+		const [first] = await input.getQuickPicks();
+		expect(await first?.getLabel()).to.equal('Item C');
 	});
 
 	it('getButton retrieves and clicks the Back button', async function () {
@@ -197,6 +200,7 @@ describe('Quick Input title bar buttons', () => {
 		await button.click();
 
 		await waitFor(async () => !(await input.isDisplayed()), { timeout: 5000, message: 'Expected the quick input picker to close after clicking Back' });
+		expect(await input.isDisplayed()).to.be.false;
 	});
 
 	it('getButton supports toggle buttons', async () => {

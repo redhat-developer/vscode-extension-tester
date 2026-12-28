@@ -351,7 +351,10 @@ export abstract class Input extends AbstractElement {
 			}
 		}
 
-		const buttonWithoutKeybinding = availableButtons.find(({ label: buttonLabel }) => buttonLabel.replace(/\s+\([^()]*\)$/, '') === label);
+		const buttonWithoutKeybinding = availableButtons.find(({ label: buttonLabel }) => {
+			const keybindingStart = buttonLabel.lastIndexOf(' (');
+			return keybindingStart !== -1 && buttonLabel.endsWith(')') && buttonLabel.slice(0, keybindingStart) === label;
+		});
 		if (buttonWithoutKeybinding) {
 			return buttonWithoutKeybinding.button;
 		}

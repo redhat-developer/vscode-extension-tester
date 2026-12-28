@@ -124,17 +124,19 @@ export function activate(context: vscode.ExtensionContext) {
 			await vscode.window.showInformationMessage('Hello World, Test Project!');
 		}),
 	);
-	context.subscriptions.push(openCommand);
-	context.subscriptions.push(openFolder);
-	context.subscriptions.push(closeFolder);
-	context.subscriptions.push(testCommand);
-	context.subscriptions.push(webViewCommand);
-	context.subscriptions.push(notificationCommand);
-	context.subscriptions.push(quickPickCommand);
-	context.subscriptions.push(quickPickButtonsCommand);
-	context.subscriptions.push(vscode.commands.registerCommand('extension.warningMsg', () => vscode.window.showWarningMessage('This is a warning!')));
-	context.subscriptions.push(vscode.commands.registerCommand(ERROR_MESSAGE_COMMAND, () => vscode.window.showErrorMessage('This is an error!')));
-	context.subscriptions.push(CatScratchEditorProvider.register(context));
+	context.subscriptions.push(
+		openCommand,
+		openFolder,
+		closeFolder,
+		testCommand,
+		webViewCommand,
+		notificationCommand,
+		quickPickCommand,
+		quickPickButtonsCommand,
+		vscode.commands.registerCommand('extension.warningMsg', () => vscode.window.showWarningMessage('This is a warning!')),
+		vscode.commands.registerCommand(ERROR_MESSAGE_COMMAND, () => vscode.window.showErrorMessage('This is an error!')),
+		CatScratchEditorProvider.register(context),
+	);
 
 	new TreeView(context, 'testView');
 	new TreeView2(context, 'testView2');
