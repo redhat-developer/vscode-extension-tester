@@ -115,6 +115,26 @@ An input box can have its own title bar for the multi step flow
 const title = await input.getTitle();
 // click the back button from the title bar
 await input.back();
+// retrieve all buttons from the title bar
+const buttons = await input.getButtons();
+// retrieve a specific button by its tooltip
+const reloadButton = await input.getButton("Reload items");
+await reloadButton.click();
+```
+
+`getButtons()` returns the buttons currently displayed in the title bar, including the Back button when present. It excludes buttons attached to quick pick items and inline input actions. It returns an empty array when no title-bar buttons are available.
+
+`getButton(label)` returns the matching button or throws an `ElementNotFoundError` if it cannot be found. The error message includes the labels of the available buttons.
+
+The label returned by `QuickInputAction.getLabel()` for the Back button may include its keyboard shortcut (for example, `Back (Ctrl+Alt+-)`). You can still retrieve it with `input.getButton('Back')` without specifying the keybinding.
+
+Title-bar buttons use the existing `QuickInputAction` page object:
+
+```typescript
+const buttons = await input.getButtons();
+for (const button of buttons) {
+    console.log(await button.getLabel());
+}
 ```
 
 ## QuickPickItem
